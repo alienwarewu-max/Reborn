@@ -181,3 +181,32 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.65); cu
   .tacts { order: 6; width: 100%; }
   .tacts button { flex: 1; }
 }
+
+/* ---------- 手机（≤680px）：字段两列、操作按钮整行 ---------- */
+@media (max-width: 680px) {
+  body { padding: 16px 12px 40px; }
+  .tab { padding: 8px 4px; font-size: 12px; min-width: 0; }
+  .tabs { gap: 4px; padding: 3px; }
+
+  /* 任务名称独占一行，其余两两并排，避免固定宽度把行撑破 */
+  .field.grow.full { flex: 1 1 100%; min-width: 0; }
+  .field.grow { flex: 1 1 calc(50% - 5px); min-width: 0; }
+  .field.xp, .field.ic, .field.cyc, .field.col { width: auto; }
+  .field.xp { flex: 1 1 calc(40% - 5px); min-width: 88px; }
+  .field.ic { flex: 1 1 calc(60% - 5px); min-width: 110px; }
+  .field.cyc { flex: 1 1 100%; }
+  .field.col { flex: 1 1 calc(50% - 5px); }
+
+  .recur { padding: 8px 10px; }
+  .recur select { min-width: 70px; }
+
+  /* 任务清单：序号/图标 + 标题一行，XP 与操作按钮各自换行 */
+  .titem { gap: 6px 8px; }
+  .tmain { min-width: 0; flex: 1 1 60%; }
+  .txp { margin-left: auto; }
+  .tops { order: 5; }
+  .tacts { order: 6; width: 100%; }
+  .tacts button { flex: 1; }
+
+  .cchip .cin { width: 78px; }
+}
