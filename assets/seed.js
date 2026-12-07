@@ -46,6 +46,9 @@
 
     return {
       version: 2,
+      // 出厂数据视为「从未配置」= 0：新设备首次同步时，云端的真实配置一定比它新，
+      // 不会被本机的默认示例任务反过来覆盖（改任何配置都会由 saveConfig 打上真实时间）
+      configUpdatedAt: 0,
       player: { name: '张小满', avatar: null, createdAt: stamp },
       settings: {
         streakBonus: true,

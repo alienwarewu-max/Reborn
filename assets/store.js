@@ -34,10 +34,95 @@
     return { ok: true, memoryOnly: true };
   }
 
+  var saveListeners = [];
+  var muteEmit = 0;      // >0 时不广播变更：合并远端数据落盘若触发推送，会形成同步回环
+
+  // 任何写入落盘后触发，供同步模块做防抖推送
+  function onChange(fn) {
+    if (typeof fn === 'function') saveListeners.push(fn);
+  }
+
+  function emitChange() {
+    if (muteEmit > 0) return;
+    for (var i = 0; i < saveListeners.length; i++) {
+      try { saveListeners[i](); } catch (e) { /* 监听器异常不能连累存盘 */ }
+    }
+  }
+
   function save() {
     var text;
     try { text = JSON.stringify(S); } catch (e) { return { ok: false, error: 'serialize-failed' }; }
-    return writeRaw(text);
+    var res = writeRaw(text);
+    if (res.ok) emitChange();
+    return res;
+  }
+
+  // 配置类写操作：先打时间戳，跨设备合并时据此判断谁的配置更新
+  function saveConfig() {
+    S.configUpdatedAt = Date.now();
+    return save();
+  }
+
+  /* ---------- 跨设备合并 ---------- */
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  /**
+   * 合并两台设备的同一份数据。
+   * - events 是 append-only 的事实源，按 id 取并集 → 两端打卡都不丢
+   * - 配置类字段（任务/分类/属性/心愿/设置）整体取 configUpdatedAt 较大的一侧
+   *   （v1 数据没有该字段时视为 0，旧数据不会反过来盖掉新配置）
+   */
+  function mergeStates(local, remote) {
+    var a = local || {}, b = remote || {};
+    var aAt = Number(a.configUpdatedAt) || 0;
+    var bAt = Number(b.configUpdatedAt) || 0;
+    var configSrc = bAt > aAt ? 'remote' : 'local';
+    var merged = clone(configSrc === 'remote' ? b : a);
+
+    var seen = {}, events = [];
+    function take(list) {
+      (Array.isArray(list) ? list : []).forEach(function (e) {
+        if (!e || !e.id || seen[e.id]) return;
+        seen[e.id] = 1;
+        events.push(e);
+      });
+    }
+    take(a.events);        // 先本地后远端：同 id 保留本地那条（事件本身不可变，谁先都等价）
+    take(b.events);
+    events.sort(function (x, y) {
+      var tx = String(x.ts || ''), ty = String(y.ts || '');
+      if (tx !== ty) return tx < ty ? -1 : 1;
+      return String(x.id) < String(y.id) ? -1 : 1;
+    });
+
+    var localIds = {};
+    (Array.isArray(a.events) ? a.events : []).forEach(function (e) { if (e && e.id) localIds[e.id] = 1; });
+
+    merged.events = events;
+    merged.configUpdatedAt = Math.max(aAt, bAt);
+    merged.version = a.version || b.version || merged.version;
+
+    return {
+      state: merged,
+      configSrc: configSrc,
+      remoteOnlyEvents: events.filter(function (e) { return !localIds[e.id]; }).length,
+      localEventCount: (Array.isArray(a.events) ? a.events.length : 0),
+      remoteEventCount: (Array.isArray(b.events) ? b.events.length : 0),
+      mergedEventCount: events.length
+    };
+  }
+
+  // 合并结果落盘（不再打配置时间戳，避免无意义地把自己标成「更新」）
+  function applyMerged(next) {
+    if (!isUsable(next)) return { ok: false, reason: 'bad-shape' };
+    muteEmit++;
+    try {
+      S = next;
+      return save();
+    } finally {
+      muteEmit--;
+    }
   }
 
   function init(now) {
@@ -65,7 +150,7 @@
 
   function reset(now) {
     S = seed.createState(now || new Date());
-    save();
+    saveConfig();
     return S;
   }
 
@@ -209,7 +294,7 @@
 
     S.events.push({ id: newId('e'), ts: stamp(at), day: rules.getDayKey(at), type: 'redeem', wishId: w.id, coins: cost });
     w.redeemedAt = rules.getDayKey(at);
-    var saved = save();
+    var saved = saveConfig();
     return { ok: true, cost: cost, coins: coins - cost, saved: saved.ok };
   }
 
@@ -223,7 +308,7 @@
       icon: draft.icon || '🎁', createdAt: rules.getDayKey(new Date()), redeemedAt: null
     };
     S.wishes.push(w);
-    save();
+    saveConfig();
     return { ok: true, wish: w };
   }
 
@@ -233,7 +318,7 @@
     if (!w) return { ok: false, reason: 'no-wish' };
     if (w.redeemedAt) return { ok: false, reason: 'redeemed' };
     S.wishes = S.wishes.filter(function (x) { return x.id !== wishId; });
-    save();
+    saveConfig();
     return { ok: true };
   }
 
@@ -296,7 +381,7 @@
       recurrence: normalizeRecurrence(draft.recurrence)
     };
     S.habits.push(h);
-    save();
+    saveConfig();
     return { ok: true, habit: h };
   }
 
@@ -326,7 +411,7 @@
       h.activeFrom = range.activeFrom;
       h.activeTo = range.activeTo;
     }
-    save();
+    saveConfig();
     return { ok: true, habit: h };
   }
 
@@ -335,7 +420,7 @@
     var h = findHabit(habitId);
     if (!h) return { ok: false, reason: 'no-habit' };
     h.enabled = !!enabled;
-    save();
+    saveConfig();
     return { ok: true };
   }
 
@@ -348,7 +433,7 @@
     if (j < 0 || j >= list.length) return { ok: false, reason: 'edge' };
     var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
     list.forEach(function (h, idx) { h.order = idx + 1; });
-    save();
+    saveConfig();
     return { ok: true };
   }
 
@@ -357,7 +442,7 @@
     var used = S.events.some(function (e) { return e.habitId === habitId; });
     if (used) return { ok: false, reason: 'has-history' };  // 有历史只能停用
     S.habits = S.habits.filter(function (h) { return h.id !== habitId; });
-    save();
+    saveConfig();
     return { ok: true };
   }
 
@@ -371,7 +456,7 @@
     if (dup) return { ok: false, reason: 'duplicate' };
     var c = { id: newId('c'), attrId: attrId, name: label };
     S.categories.push(c);
-    save();
+    saveConfig();
     return { ok: true, category: c };
   }
 
@@ -387,7 +472,7 @@
       c.name = label;
     }
     // 故意不支持跨属性迁移：历史事件按当时的 attrId 归集，改了会让同一分类的旧账落在别的属性下
-    save();
+    saveConfig();
     return { ok: true, category: c };
   }
 
@@ -395,7 +480,7 @@
     init();
     S.categories = S.categories.filter(function (c) { return c.id !== categoryId; });
     S.habits.forEach(function (h) { if (h.categoryId === categoryId) h.categoryId = null; });
-    save();
+    saveConfig();
     return { ok: true };
   }
 
@@ -435,7 +520,7 @@
         S.player.avatar = av;
       }
     }
-    save();
+    saveConfig();
     return { ok: true, player: S.player };
   }
 
@@ -457,7 +542,7 @@
       if (!/^#[0-9a-fA-F]{6}$/.test(color)) return { ok: false, reason: 'bad-color' };
       a.color = color.toLowerCase();
     }
-    save();
+    saveConfig();
     return { ok: true, attribute: a };
   }
 
@@ -475,7 +560,7 @@
       tag: String((draft && draft.tag) || '').trim()
     };
     S.attributes.push(a);
-    save();
+    saveConfig();
     return { ok: true, attribute: a };
   }
 
@@ -491,10 +576,10 @@
     if (cfg.habitIds !== undefined) sp.habitIds = (cfg.habitIds || []).slice();
     if (sp.enabled && sp.startDay && sp.endDay && sp.startDay > sp.endDay) {
       sp.enabled = false;
-      save();
+      saveConfig();
       return { ok: false, reason: 'start-after-end' };
     }
-    save();
+    saveConfig();
     return { ok: true, sprint: sp };
   }
 
@@ -502,7 +587,7 @@
   function syncSprintHabits() {
     init();
     S.settings.sprint.habitIds = S.habits.filter(function (h) { return h.enabled; }).map(function (h) { return h.id; });
-    save();
+    saveConfig();
     return { ok: true, count: S.settings.sprint.habitIds.length };
   }
 
@@ -530,7 +615,7 @@
       else return { ok: false, reason: 'unsupported-version' };
     }
     S = data;
-    var saved = save();
+    var saved = saveConfig();
     return { ok: true, saved: saved.ok, habits: data.habits.length, events: data.events.length };
   }
 
@@ -609,7 +694,10 @@
     syncSprintHabits: syncSprintHabits,
     exportJson: exportJson,
     importJson: importJson,
-    selfCheck: selfCheck
+    selfCheck: selfCheck,
+    onChange: onChange,
+    mergeStates: mergeStates,
+    applyMerged: applyMerged
   };
 
   root.RPG = root.RPG || {};

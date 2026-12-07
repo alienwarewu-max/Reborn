@@ -630,4 +630,7 @@
     render();
     resetForm();
   })();
+
+  // 供同步模块在拉取到云端新数据后重绘页面
+  window.RPG.admin = { render: render };
 })();
