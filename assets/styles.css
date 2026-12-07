@@ -163,6 +163,8 @@ pre {
 .sync-btn.s-error .sdot { background: var(--bad); }
 .sync-btn.s-error { color: #fca5a5; border-color: #4a2230; }
 .sync-btn.s-syncing .sdot { background: var(--gold); animation: synpulse 0.9s ease-in-out infinite; }
+.sync-btn.s-conflict .sdot { background: var(--gold); animation: synpulse 1.4s ease-in-out infinite; }
+.sync-btn.s-conflict { color: var(--gold); }
 @keyframes synpulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
 
 .sy-mask {

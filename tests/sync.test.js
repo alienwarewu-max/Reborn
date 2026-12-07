@@ -43,6 +43,7 @@ globalThis.fetch = function (url, opts) {
 
   if (method === 'PUT' && /\/contents\//.test(url)) {
     var body = JSON.parse(opts.body);
+    if (fake.always409) return json(409, { message: 'sha mismatch' });
     if (fake.failPutOnce) { fake.failPutOnce = false; return json(409, { message: 'sha mismatch' }); }
     if (fake.sha && body.sha !== fake.sha) return json(409, { message: 'sha mismatch' });
     fake.file = Buffer.from(body.content, 'base64').toString('utf8');
@@ -197,6 +198,38 @@ sync.configure({ repo: 'alienwarewu-max/reborn-data', token: 'github_pat_abcdefg
   return sync.syncNow().then(function (r2) {
     eq('冲突后重试成功', r2.ok, true);
     ok('确实发生了重试请求', fake.calls.length > before);
+  });
+}).then(function () {
+  /* 云端配置更新 + 本地有新打卡：合并结果必须同时落回本地
+   * （否则推上去的那份和本地不一致，下次同步又判成有差异，两台设备来回死推） */
+  var cloudState = JSON.parse(fake.file).data;
+  cloudState.configUpdatedAt = Date.now() + 1000;
+  cloudState.player.name = '云端改名';
+  fake.file = JSON.stringify({ app: 'reborn-life-rpg', version: 2, data: cloudState });
+  fake.sha = 'sha-cloud-cfg';
+
+  store.checkin('h-sport', at(2026, 12, 8, 10));      // 本地也加一条 → 这次必须先合并再推
+  return sync.syncNow().then(function (r) {
+    eq('本地有新打卡时同步成功', r.ok, true);
+    eq('云端更新的配置落地本地', store.getState().player.name, '云端改名');
+    eq('推上去的那份与本地一致', JSON.parse(fake.file).data.player.name, '云端改名');
+
+    var again = fake.calls.length;
+    return sync.syncNow().then(function (r2) {
+      eq('本地与云端已一致 → 不再重复上传', JSON.parse(fake.file).data.events.length, store.getState().events.length);
+      ok('第二次同步没有写请求', fake.calls.slice(again).every(function (c) { return c.indexOf('PUT') !== 0; }));
+    });
+  });
+}).then(function () {
+  /* 连续冲突耗尽：应归为「冲突」而不是「失败」，且不落红色错误 */
+  store.checkin('h-read', at(2026, 12, 8, 11));   // 造一条待推送的差异，否则压根不会触发写冲突
+  fake.always409 = true;
+  return sync.syncNow().then(function (r) {
+    fake.always409 = false;
+    eq('冲突耗尽后返回原因 conflict', r.reason, 'conflict');
+    eq('状态不落到 error', sync.getStatus().state === 'error', false);
+    eq('不写入错误文案（避免吓人）', sync.getStatus().lastError, null);
+    eq('状态显示为等待对端', sync.getStatus().state, 'conflict');
   });
 }).then(function () {
   /* 网络失败与错误翻译 */

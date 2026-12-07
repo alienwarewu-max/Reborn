@@ -161,7 +161,7 @@
 
   function bodyConfigured(s) {
     var desc = sync.describe(s);
-    var cls = s.state === 'error' ? 'bad' : (s.state === 'pending' ? 'warn' : 'ok');
+    var cls = s.state === 'error' ? 'bad' : (s.state === 'pending' || s.state === 'conflict' ? 'warn' : 'ok');
     var when = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString() : '还没成功同步过';
     return '' +
       '<div class="sy-state ' + cls + '">' + esc(desc) + '</div>' +
@@ -207,7 +207,7 @@
         }
         renderBody();
         setErr('仓库连上了，正在做第一次同步…');
-        return sync.syncNow().then(function (res) {
+        return sync.syncNow({ force: true }).then(function (res) {
           if (!res.ok && res.reason === 'error') {
             setErr('首次同步失败：' + (res.error || '未知原因') + '（配置已保存，稍后会自动重试）');
           } else if (!r.private) {
@@ -228,13 +228,13 @@
     working = true;
     var btn = body.querySelector('[data-sync-act="now"]');
     if (btn) { btn.disabled = true; btn.textContent = '同步中…'; }
-    sync.syncNow().then(function (res) {
+    sync.syncNow({ force: true }).then(function (res) {
       working = false;
-      var b2 = body.querySelector('[data-sync-act="now"]');
-      if (b2) { b2.disabled = false; b2.textContent = '立即同步'; }
       renderBody();
-      if (!res.ok && res.reason === 'error') setErr('同步失败：' + (res.error || '未知原因'));
+      if (res.reason === 'conflict') setErr('云端刚被另一台设备写过，已在后台错峰重试，通常几秒内自动完成', 'warn');
+      else if (!res.ok && res.reason === 'error') setErr('同步失败：' + (res.error || '未知原因'));
       else if (res.ok) setErr(res.pushed ? '已合并并上传' : '已是最新', 'ok');
+      else if (res.reason === 'busy') setErr('正在同步中，请稍候再试', 'warn');
     });
   }
 

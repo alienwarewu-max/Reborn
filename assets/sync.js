@@ -17,11 +17,26 @@
   var API = 'https://api.github.com';
   var PUSH_DELAY = 2500;          // 本地改动后延迟推送，避免连续操作打成多次提交
   var TIMEOUT = 15000;
+  var CONFLICT_RETRY = 3;         // 409/422 冲突重试次数：两台设备同时写是常态，不是故障
+  var RETRY_BASE = 350;           // 退避基数（毫秒），实际间隔 = base*2^n + 随机抖动
 
   var cfg = null;                 // { owner, repo, branch, path, token }
-  var meta = { sha: null, lastSyncAt: 0, lastError: null, lastErrorAt: 0 };
-  var runtime = { busy: false, queued: false, pendingPush: false, timer: null, started: false };
+  var meta = { sha: null, lastSyncAt: 0, lastError: null, lastErrorAt: 0, lastConflictAt: 0 };
+  var runtime = {
+    busy: false, queued: false, pendingPush: false,
+    timer: null, retryTimer: null, lastDoneAt: 0, started: false
+  };
   var listeners = [];
+
+  function wait(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+  function rand(span) {
+    return Math.floor(Math.random() * (span || 1));
+  }
+  function isConflict(err) {
+    return !!err && (err.status === 409 || err.status === 422);
+  }
 
   /* ---------- 本地存储 ---------- */
 
@@ -59,6 +74,7 @@
       meta.lastSyncAt = m.lastSyncAt || 0;
       meta.lastError = m.lastError || null;
       meta.lastErrorAt = m.lastErrorAt || 0;
+      meta.lastConflictAt = m.lastConflictAt || 0;
     }
     return meta;
   }
@@ -85,9 +101,11 @@
     var c = loadCfg();
     loadMeta();
     var state = 'idle';
+    var conflictRecent = meta.lastConflictAt && (Date.now() - meta.lastConflictAt) < 90000;
     if (!c) state = 'off';
     else if (runtime.busy) state = 'syncing';
     else if (meta.lastError) state = 'error';
+    else if (conflictRecent) state = 'conflict';   // 打得火热的错峰期，不算失败
     else if (runtime.pendingPush) state = 'pending';
     return {
       state: state,
@@ -106,6 +124,7 @@
     if (s.state === 'off') return '未开启同步';
     if (s.state === 'syncing') return '同步中…';
     if (s.state === 'error') return '同步失败：' + (s.lastError || '未知原因');
+    if (s.state === 'conflict') return '等另一台设备写完…';
     if (s.state === 'pending') return '待上传';
     if (!s.lastSyncAt) return '等待首次同步';
     return '已同步 · ' + hhmm(s.lastSyncAt);
@@ -225,7 +244,7 @@
 
   /* ---------- 同步主流程 ---------- */
 
-  // 一次完整往返：拉云端 → 合并入本地 → 必要时推回。冲突（409/422）自动重试一次
+  // 一次完整往返：拉云端 → 合并入本地 → 必要时推回。冲突（409/422）指数退避重试
   function roundtrip(attempt) {
     var c = loadCfg();
     if (!c) return Promise.resolve({ ok: false, reason: 'not-configured' });
@@ -245,8 +264,9 @@
         var mergedAt = Number(merged.configUpdatedAt) || 0;
         needPush = merged.events.length !== remote.state.events.length || mergedAt !== remoteAt;
 
-        // 云端有本地没有的打卡 → 立即并入本地，页面刷新后即是最新
-        if (m.remoteOnlyEvents > 0 || m.configSrc === 'remote') store.applyMerged(merged);
+        // 合并结果一律落回本地：否则「本地有新打卡 + 云端有新配置」时，推上去的那份和本地不一致，
+        // 下一次同步又会判成有差异，两台设备来回推个没完
+        if (JSON.stringify(local) !== JSON.stringify(merged)) store.applyMerged(merged);
       }
 
       if (!needPush) {
@@ -258,9 +278,12 @@
         meta.sha = w.sha || remote.sha; saveMeta();
         return { ok: true, pushed: true, events: merged.events.length };
       }, function (err) {
-        // 云端被另一台设备抢先写过：重新拉一次再合并重试，最多一次
-        if ((err.status === 409 || err.status === 422) && attempt < 1) {
-          return roundtrip(attempt + 1);
+        // 云端被另一台设备抢先写过：退避 + 随机抖动后再拉一次重合并
+        // 抖动是关键 —— 两台设备若同时失败、同时立刻重试，只会一次次撞在一起
+        if (isConflict(err) && attempt < CONFLICT_RETRY) {
+          return wait(RETRY_BASE * Math.pow(2, attempt) + rand(500)).then(function () {
+            return roundtrip(attempt + 1);
+          });
         }
         throw err;
       });
@@ -282,9 +305,20 @@
       meta.lastSyncAt = Date.now();
       meta.lastError = null;
       meta.lastErrorAt = 0;
+      meta.lastConflictAt = 0;
       saveMeta();
       return res;
     }, function (err) {
+      if (isConflict(err)) {
+        // 冲突不是故障：静默错峰重试，不弹红色错误吓人
+        meta.lastError = null;
+        meta.lastErrorAt = 0;
+        meta.lastConflictAt = Date.now();
+        saveMeta();
+        runtime.pendingPush = true;
+        scheduleRetry();
+        throw err;
+      }
       meta.lastError = err && err.message ? err.message : '同步失败';
       meta.lastErrorAt = Date.now();
       saveMeta();
@@ -293,15 +327,40 @@
       throw err;
     }).then(function (res) {
       runtime.busy = false;
+      runtime.lastDoneAt = Date.now();
       emit();
-      if (runtime.queued) { runtime.queued = false; return syncNow(); }
+      if (runtime.queued) { runtime.queued = false; return syncNow({ force: true }); }
       return res;
     }, function (err) {
       runtime.busy = false;
+      runtime.lastDoneAt = Date.now();
       emit();
-      if (runtime.queued) { runtime.queued = false; setTimeout(function () { syncNow(); }, 2000); }
-      return { ok: false, reason: 'error', error: err.message };
+      if (runtime.queued) { runtime.queued = false; setTimeout(function () { syncNow(); }, 2000 + rand(1500)); }
+      return {
+        ok: false,
+        reason: isConflict(err) ? 'conflict' : 'error',
+        error: err && err.message ? err.message : String(err)
+      };
     });
+  }
+
+  // 冲突后过一会儿自己再来，间隔带抖动，免得两台设备踩同一个点
+  function scheduleRetry() {
+    if (runtime.retryTimer) return;
+    runtime.retryTimer = setTimeout(function () {
+      runtime.retryTimer = null;
+      syncNow().catch(function () { /* 状态里已有记录 */ });
+    }, 4000 + rand(4000));
+  }
+
+  // 自动触发（切回页面 / 窗口聚焦 / 恢复网络）：1.2 秒内只跑一次，
+  // visibilitychange 与 focus 常常前后脚一起触发，别把两台设备打成对撞
+  function syncAuto() {
+    if (!loadCfg()) return Promise.resolve({ ok: false, reason: 'not-configured' });
+    if (runtime.busy || (runtime.lastDoneAt && (Date.now() - runtime.lastDoneAt) < 1200)) {
+      return Promise.resolve({ ok: false, reason: 'throttled' });
+    }
+    return syncNow();
   }
 
   /* ---------- 自动触发 ---------- */
@@ -310,10 +369,12 @@
     if (!loadCfg()) return;
     runtime.pendingPush = true;
     if (runtime.timer) clearTimeout(runtime.timer);
+    // 默认延迟加随机抖动：两台设备改完东西都等 2.5 秒再推，就会准时撞车
+    var ms = delay == null ? (PUSH_DELAY + rand(1200)) : delay;
     runtime.timer = setTimeout(function () {
       runtime.timer = null;
       syncNow().catch(function () { /* 已在状态里记录 */ });
-    }, delay == null ? PUSH_DELAY : delay);
+    }, ms);
     emit();
   }
 
@@ -328,17 +389,17 @@
     // 回到页面就补一次，覆盖「在手机上打完卡切回来」的场景
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', function () {
-        if (!document.hidden && loadCfg()) syncNow().catch(function () {});
+        if (!document.hidden) setTimeout(function () { syncAuto().catch(function () {}); }, rand(600));
       });
       if (typeof window !== 'undefined') {
         window.addEventListener('focus', function () {
-          if (loadCfg()) syncNow().catch(function () {});
+          setTimeout(function () { syncAuto().catch(function () {}); }, rand(600));
         });
-        window.addEventListener('online', function () { scheduleSync(300); });
+        window.addEventListener('online', function () { scheduleSync(300 + rand(700)); });
       }
     }
 
-    if (loadCfg()) setTimeout(function () { syncNow().catch(function () {}); }, 600);
+    if (loadCfg()) setTimeout(function () { syncAuto().catch(function () {}); }, 600 + rand(600));
   }
 
   /* ---------- 配置读写 ---------- */
@@ -374,7 +435,8 @@
         var isPrivate = res.body && res.body.private;
         cfg = c;
         writeJson(CFG_KEY, c);
-        meta = { sha: null, lastSyncAt: 0, lastError: null, lastErrorAt: 0 };
+        meta = { sha: null, lastSyncAt: 0, lastError: null, lastErrorAt: 0, lastConflictAt: 0 };
+        runtime.lastDoneAt = 0;
         saveMeta();
         emit();
         return { ok: true, private: !!isPrivate };
@@ -387,8 +449,9 @@
     cfg = null;
     writeJson(CFG_KEY, null);
     writeJson(META_KEY, null);
-    meta = { sha: null, lastSyncAt: 0, lastError: null, lastErrorAt: 0 };
+    meta = { sha: null, lastSyncAt: 0, lastError: null, lastErrorAt: 0, lastConflictAt: 0 };
     if (runtime.timer) { clearTimeout(runtime.timer); runtime.timer = null; }
+    if (runtime.retryTimer) { clearTimeout(runtime.retryTimer); runtime.retryTimer = null; }
     runtime.pendingPush = false;
     emit();
   }
