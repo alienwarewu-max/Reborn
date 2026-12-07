@@ -1,0 +1,241 @@
+/* 人生 RPG · 规则与数据层测试（零依赖，node tests/rules.test.js） */
+'use strict';
+
+var path = require('path');
+require(path.join(__dirname, '..', 'assets', 'rules.js'));
+require(path.join(__dirname, '..', 'assets', 'seed.js'));
+var store = require(path.join(__dirname, '..', 'assets', 'store.js'));
+
+var rules = globalThis.RPG.rules;
+var seed = globalThis.RPG.seed;
+
+var pass = 0, fail = 0, failures = [];
+
+function ok(name, cond, detail) {
+  if (cond) { pass++; console.log('  ✓ ' + name); }
+  else { fail++; failures.push(name + (detail ? ' → ' + detail : '')); console.log('  ✗ ' + name + (detail ? ' → ' + detail : '')); }
+}
+function eq(name, actual, expected) {
+  var a = JSON.stringify(actual), e = JSON.stringify(expected);
+  ok(name, a === e, 'actual=' + a + ' expected=' + e);
+}
+function group(title) { console.log('\n[' + title + ']'); }
+
+function at(y, m, d, h, mi) { return new Date(y, m - 1, d, h || 10, mi || 0, 0); }
+
+/* ---------------------------------------------------------------- */
+group('1. 业务日 04:00 边界');
+
+eq('01:30 归前一天', rules.getDayKey(at(2026, 12, 8, 1, 30)), '2026-12-07');
+eq('03:59 归前一天', rules.getDayKey(at(2026, 12, 8, 3, 59)), '2026-12-07');
+eq('04:00 归当天', rules.getDayKey(at(2026, 12, 8, 4, 0)), '2026-12-08');
+eq('23:59 归当天', rules.getDayKey(at(2026, 12, 7, 23, 59)), '2026-12-07');
+eq('跨天天数 12-07→12-31', rules.daysBetween('2026-12-07', '2026-12-31'), 24);
+
+/* ---------------------------------------------------------------- */
+group('2. 等级公式（用截图 145 XP = Lv2 45/150 反算）');
+
+var l0 = rules.levelFromXp(0);
+eq('0 XP → Lv1 0/100', [l0.level, l0.xpInLevel, l0.need], [1, 0, 100]);
+
+var l1 = rules.levelFromXp(100);
+eq('100 XP → Lv2 0/150', [l1.level, l1.xpInLevel, l1.need], [2, 0, 150]);
+
+var l145 = rules.levelFromXp(145);
+eq('145 XP → Lv2 45/150（与截图一致）', [l145.level, l145.xpInLevel, l145.need], [2, 45, 150]);
+
+var l600 = rules.levelFromXp(600);
+eq('600 XP → Lv4 150/250', [l600.level, l600.xpInLevel, l600.need], [4, 150, 250]);
+
+eq('升级币 Lv2=70 / Lv3=80（与截图一致）', [rules.levelUpCoins(2), rules.levelUpCoins(3)], [70, 80]);
+
+/* ---------------------------------------------------------------- */
+group('3. 周期键与 ISO 周');
+
+eq('2026-12-07 是 W50', rules.getPeriodKey('2026-12-07', { type: 'weekly' }), 'W:2026-W50');
+eq('2027-01-01 属 ISO 年 2026 第 53 周', rules.getPeriodKey('2027-01-01', { type: 'weekly' }), 'W:2026-W53');
+eq('每日周期键', rules.getPeriodKey('2026-12-07', { type: 'daily' }), 'D:2026-12-07');
+eq('每月周期键', rules.getPeriodKey('2026-12-07', { type: 'monthly' }), 'M:2026-12');
+eq('每年周期键', rules.getPeriodKey('2026-12-07', { type: 'yearly' }), 'Y:2026');
+
+var w1 = rules.enumeratePeriods('2026-12-07', '2026-12-31', { type: 'weekly' });
+eq('12-07~12-31 覆盖 4 个 ISO 周', w1, ['W:2026-W50', 'W:2026-W51', 'W:2026-W52', 'W:2026-W53']);
+
+var w2 = rules.enumeratePeriods('2026-12-20', '2027-01-10', { type: 'weekly' });
+eq('跨年区间不重不漏（4 周）', w2.length, 4);
+eq('跨年区间含 2027 第 1 周', w2.indexOf('W:2027-W01') >= 0, true);
+
+var d1 = rules.enumeratePeriods('2026-12-07', '2026-12-31', { type: 'daily' });
+eq('每日任务 25 天 = 25 个周期', d1.length, 25);
+
+var m1 = rules.enumeratePeriods('2026-11-15', '2027-01-05', { type: 'monthly' });
+eq('跨 3 个月 = 3 个周期', m1, ['M:2026-11', 'M:2026-12', 'M:2027-01']);
+
+/* ---------------------------------------------------------------- */
+group('4. 建议日与越界顺延');
+
+eq('每月 31 号在 2 月顺延到 28 号', rules.suggestedDays('2026-02-10', { type: 'monthly', monthDay: 31 }), ['2026-02-28']);
+eq('每年 2-29：本年已过则顺延到明年并取平年 2-28', rules.suggestedDays('2026-12-07', { type: 'yearly', yearMonth: 2, yearDay: 29 }), ['2027-02-28']);
+eq('每年 3-15：本年未到则取本年', rules.suggestedDays('2026-03-01', { type: 'yearly', yearMonth: 3, yearDay: 15 }), ['2026-03-15']);
+eq('每年 3-15：本年已过则顺延到明年', rules.suggestedDays('2026-12-07', { type: 'yearly', yearMonth: 3, yearDay: 15 }), ['2027-03-15']);
+eq('每周一/周三 → 两个建议日', rules.suggestedDays('2026-12-09', { type: 'weekly', weekdays: [1, 3] }), ['2026-12-07', '2026-12-09']);
+eq('每周未选周几 → 无建议日', rules.suggestedDays('2026-12-09', { type: 'weekly', weekdays: [] }), []);
+eq('循环标签-每周', rules.recurrenceLabel({ type: 'weekly', weekdays: [1, 3] }), '每周·周一/周三');
+eq('循环标签-每月', rules.recurrenceLabel({ type: 'monthly', monthDay: 15 }), '每月 15 号');
+eq('循环标签-每年', rules.recurrenceLabel({ type: 'yearly', yearMonth: 3, yearDay: 15 }), '每年 3-15');
+
+/* ---------------------------------------------------------------- */
+group('5. 今日列表与折叠区（2026-12-07）');
+
+var dayKey = '2026-12-07';
+var state = seed.createState(at(2026, 12, 7, 10));
+state.habits = [
+  { id: 'x-daily',   attrId: 'health', title: '每天的事', xp: 50, order: 1, enabled: true, recurrence: { type: 'daily' } },
+  { id: 'x-weekly',  attrId: 'health', title: '每周复盘', xp: 50, order: 2, enabled: true, recurrence: { type: 'weekly', weekdays: [3] } },
+  { id: 'x-month1',  attrId: 'study',  title: '账单整理', xp: 50, order: 3, enabled: true, recurrence: { type: 'monthly', monthDay: 1 } },
+  { id: 'x-month25', attrId: 'study',  title: '体检报告', xp: 50, order: 4, enabled: true, recurrence: { type: 'monthly', monthDay: 25 } },
+  { id: 'x-year',    attrId: 'career', title: '年度体检', xp: 50, order: 5, enabled: true, recurrence: { type: 'yearly', yearMonth: 3, yearDay: 15 } },
+  { id: 'x-off',     attrId: 'career', title: '停用的', xp: 50, order: 6, enabled: false, recurrence: { type: 'daily' } }
+];
+
+var today = rules.getTodayList(state, dayKey);
+eq('主列表 3 条（按 order 排序）', today.main.map(function (i) { return i.habitId; }), ['x-daily', 'x-weekly', 'x-month1']);
+eq('折叠区 2 条', today.folded.map(function (i) { return i.habitId; }), ['x-month25', 'x-year']);
+eq('分母 = 主列表长度 3', today.total, 3);
+eq('建议日当天置顶（12-07 无匹配，故按 order）', today.main[0].habitId, 'x-daily');
+eq('已过建议日不折叠（账单整理）', today.main.some(function (i) { return i.habitId === 'x-month1'; }), true);
+eq('停用任务不出现', today.main.concat(today.folded).some(function (i) { return i.habitId === 'x-off'; }), false);
+
+var wedState = JSON.parse(JSON.stringify(state));
+var wedToday = rules.getTodayList(wedState, '2026-12-09');
+eq('周三当天「每周复盘」变建议日并置顶', [wedToday.main[0].habitId, wedToday.main[0].isSuggestedToday], ['x-weekly', true]);
+
+/* ---------------------------------------------------------------- */
+group('6. 冲刺分母（6 每日 + 1 每周，12-07 ~ 12-31 应为 154）');
+
+var spState = seed.createState(at(2026, 12, 7, 10));
+spState.habits = [
+  { id: 's1', attrId: 'health', title: 'd1', xp: 10, order: 1, enabled: true, recurrence: { type: 'daily' } },
+  { id: 's2', attrId: 'health', title: 'd2', xp: 10, order: 2, enabled: true, recurrence: { type: 'daily' } },
+  { id: 's3', attrId: 'study',  title: 'd3', xp: 10, order: 3, enabled: true, recurrence: { type: 'daily' } },
+  { id: 's4', attrId: 'study',  title: 'd4', xp: 10, order: 4, enabled: true, recurrence: { type: 'daily' } },
+  { id: 's5', attrId: 'career', title: 'd5', xp: 10, order: 5, enabled: true, recurrence: { type: 'daily' } },
+  { id: 's6', attrId: 'career', title: 'd6', xp: 10, order: 6, enabled: true, recurrence: { type: 'daily' } },
+  { id: 's7', attrId: 'create', title: 'w1', xp: 10, order: 7, enabled: true, recurrence: { type: 'weekly', weekdays: [3] } }
+];
+spState.settings.sprint = { enabled: true, title: 'Q4', startDay: '2026-12-07', endDay: '2026-12-31', habitIds: [] };
+
+var sp = rules.calcSprint(spState, dayKey);
+eq('分母 154（6×25 + 1×4）', sp.total, 154);
+eq('初始已完成 0', sp.done, 0);
+eq('剩余天数 24', sp.daysLeft, 24);
+eq('未结束', sp.ended, false);
+
+spState.settings.sprint.habitIds = ['s1', 's7'];
+eq('快照只含 1 每日 + 1 每周 → 25+4=29', rules.calcSprint(spState, dayKey).total, 29);
+
+spState.habits.push({ id: 's8', attrId: 'create', title: 'new', xp: 10, order: 8, enabled: true, recurrence: { type: 'daily' } });
+eq('新建任务不自动计入快照', rules.calcSprint(spState, dayKey).total, 29);
+
+spState.habits.find(function (h) { return h.id === 's7'; }).enabled = false;
+eq('停用任务从分母剔除', rules.calcSprint(spState, dayKey).total, 25);
+
+/* ---------------------------------------------------------------- */
+group('7. 打卡 / 撤销 / 升级币 / 防刷');
+
+store.reset(at(2026, 12, 7, 10));
+var r1 = store.checkin('h-sport', at(2026, 12, 7, 10));
+eq('打卡成功 50 XP', [r1.ok, r1.xp], [true, 50]);
+eq('打卡给币 = XP÷10 = 5', r1.coins, 5);
+eq('同日重复打卡被拦', store.checkin('h-sport', at(2026, 12, 7, 11)).reason, 'already');
+
+var d2 = store.checkin('h-sport', at(2026, 12, 8, 10));
+eq('次日打卡累计 100 XP 触发升级', [d2.xp, d2.levelUps.length], [50, 1]);
+eq('升级奖励 Lv2 = 70 币', d2.levelUps[0].coins, 70);
+
+var coinsAfterLevel = store.getDerived(at(2026, 12, 8, 10)).coins;
+eq('金币 = 5 + 5 + 70 = 80', coinsAfterLevel, 80);
+
+var lv = store.getDerived(at(2026, 12, 8, 10)).attributes.find(function (a) { return a.id === 'health'; });
+eq('健康 Lv2 0/150', [lv.level, lv.xpInLevel, lv.need], [2, 0, 150]);
+
+var un = store.uncheck('h-sport', at(2026, 12, 8, 10));
+eq('撤销成功', un.ok, true);
+var afterUn = store.getDerived(at(2026, 12, 8, 10));
+var healthAfterUn = afterUn.attributes.find(function (a) { return a.id === 'health'; });
+eq('撤销后等级回到 Lv1', healthAfterUn.level, 1);
+eq('撤销后升级币不回收，金币仍 75', afterUn.coins, 75);
+
+var re = store.checkin('h-sport', at(2026, 12, 8, 10));
+eq('重复升级不再发币（防刷）', re.levelUps.length, 0);
+eq('金币回到 80', store.getDerived(at(2026, 12, 8, 10)).coins, 80);
+
+eq('前一天不能撤销', store.uncheck('h-sport', at(2026, 12, 9, 10)).reason, 'not-checked');
+
+/* ---------------------------------------------------------------- */
+group('8. 连击加成（第 4 天起 ×1.1）');
+
+store.reset(at(2026, 12, 1, 10));
+var days = [
+  { d: 1, expect: 50 }, { d: 2, expect: 50 }, { d: 3, expect: 50 }, { d: 4, expect: 55 }, { d: 5, expect: 55 }
+];
+days.forEach(function (t) {
+  var res = store.checkin('h-sport', at(2026, 12, t.d, 10));
+  eq('第 ' + t.d + ' 天入账 ' + t.expect + ' XP（连击 ' + res.streak + '）', res.xp, t.expect);
+});
+var bonusTest = rules.applyBonus(30, 1.1);
+eq('30 XP ×1.1 向上取整到 5 → 35（不是 30）', bonusTest, 35);
+eq('关闭连击加成后无加成', rules.applyBonus(50, rules.bonusFactor(10, false)), 50);
+
+/* ---------------------------------------------------------------- */
+group('9. 周期任务幂等（周任务整周只能打一次）');
+
+store.reset(at(2026, 12, 7, 10));
+var addWeek = store.addHabit({
+  title: '每周复盘', attrId: 'health', xp: 50,
+  recurrence: { type: 'weekly', weekdays: [3] }
+});
+eq('新建每周任务', addWeek.ok, true);
+var wk = store.checkin(addWeek.habit.id, at(2026, 12, 7, 10));
+eq('周一即可打卡（整周期可见）', wk.ok, true);
+eq('同周再打被拦', store.checkin(addWeek.habit.id, at(2026, 12, 10, 10)).reason, 'already');
+eq('下一周可再打', store.checkin(addWeek.habit.id, at(2026, 12, 14, 10)).ok, true);
+eq('周期标签正确', rules.recurrenceLabel(addWeek.habit.recurrence), '每周·周三');
+
+/* ---------------------------------------------------------------- */
+group('10. 心愿兑换与导出导入');
+
+store.reset(at(2026, 12, 7, 10));
+eq('一杯奶茶需 250 币', store.wishCost(store.getState().wishes[0]), 250);
+eq('金币不足不能兑换', store.redeem('w-tea', at(2026, 12, 7, 10)).reason, 'not-enough');
+
+var deep = store.getState();
+deep.events.push({ id: 'seed-coin', ts: '2026-12-07T00:00:00.000Z', day: '2026-12-07', type: 'levelup', attrId: 'health', level: 99, coins: 300 });
+eq('补足金币后可兑换', store.redeem('w-tea', at(2026, 12, 7, 12)).ok, true);
+eq('金币扣减 250', store.getDerived(at(2026, 12, 7, 12)).coins, 50);
+eq('已兑换不可重复兑换', store.redeem('w-tea', at(2026, 12, 7, 12)).reason, 'redeemed');
+
+var json = store.exportJson(at(2026, 12, 7, 12));
+store.reset(at(2026, 12, 7, 12));
+eq('导入前任务数 7', store.getState().habits.length, 7);
+var imp = store.importJson(json);
+eq('导入成功', imp.ok, true);
+eq('导入后金币还原为 50', store.getDerived(at(2026, 12, 7, 12)).coins, 50);
+eq('导入坏数据被拒', store.importJson('{"data":{}}').reason, 'bad-shape');
+
+/* ---------------------------------------------------------------- */
+group('11. 自检与坏存储自愈');
+
+var sc = store.selfCheck(at(2026, 12, 7, 12));
+eq('自检通过', sc.ok, true);
+eq('自检无问题项', sc.problems, []);
+
+/* ---------------------------------------------------------------- */
+
+console.log('\n────────────────────────────');
+console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
+if (fail) {
+  console.log('\n失败明细：');
+  failures.forEach(function (f) { console.log('  · ' + f); });
+  process.exit(1);
+}

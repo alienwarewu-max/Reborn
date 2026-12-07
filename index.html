@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>人生 RPG · 打卡练级器（P1 自检页）</title>
+<link rel="stylesheet" href="assets/styles.css?v=20261207a">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <h1 class="title">人生 RPG · 打卡练级器</h1>
+      <p class="sub">P1 数据地基自检页 · 数据只存在这台设备的浏览器里</p>
+    </div>
+    <div class="badge" id="lvBadge">总等级 <b>Lv.1</b></div>
+  </header>
+
+  <section class="grid" id="statGrid">
+    <div class="card"><h2>累计 XP</h2><div class="num" id="sTotal">0</div></div>
+    <div class="card"><h2>金币</h2><div class="num" id="sCoins">0</div></div>
+    <div class="card"><h2>活跃天数</h2><div class="num" id="sDays">0</div></div>
+    <div class="card"><h2>今日已完成</h2><div class="num" id="sToday">0/0</div></div>
+  </section>
+
+  <section class="card" id="sprintCard" style="display:none;margin-bottom:12px">
+    <h2>阶段冲刺</h2>
+    <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <div class="num" id="sprintNum" style="font-size:18px">0/0</div>
+      <div class="meta" id="sprintLeft" style="color:var(--text-soft);font-size:12px"></div>
+    </div>
+    <div class="bar"><i id="sprintBar" style="width:0%"></i></div>
+  </section>
+
+  <section class="grid-2">
+    <div class="card">
+      <h2>六大属性</h2>
+      <div id="attrList"></div>
+    </div>
+    <div class="card">
+      <h2>今日任务（点一下打卡）</h2>
+      <div id="taskList"></div>
+      <div id="foldedWrap" style="display:none;margin-top:14px">
+        <div class="meta" style="color:var(--text-soft);font-size:12px;margin-bottom:6px" id="foldedHead"></div>
+        <div id="foldedList"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" style="margin-top:12px">
+    <h2>数据层工具</h2>
+    <div class="actions">
+      <button class="primary" id="btnCheck">运行自检</button>
+      <button id="btnExport">导出备份</button>
+      <button id="btnImport">导入备份</button>
+      <button id="btnSprint">设个冲刺</button>
+      <button class="danger" id="btnReset">重置数据</button>
+    </div>
+    <pre id="out">点「运行自检」开始。</pre>
+  </section>
+
+  <div class="foot">v0.1 · <span id="ver">20261207a</span> · P1 数据地基（界面将在 P2 重做）</div>
+</div>
+
+<input type="file" id="fileInput" accept="application/json,.json" style="display:none">
+
+<script src="assets/rules.js?v=20261207a"></script>
+<script src="assets/seed.js?v=20261207a"></script>
+<script src="assets/store.js?v=20261207a"></script>
+<script src="assets/app.js?v=20261207a"></script>
+</body>
+</html>

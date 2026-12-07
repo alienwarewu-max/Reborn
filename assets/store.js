@@ -1,0 +1,468 @@
+/* 人生 RPG · 状态层
+ * 唯一事实源 events[]，累计值全部由 rules.recompute() 派生，不落盘冗余总数。
+ * 全局挂载：RPG.store
+ */
+(function (root) {
+  'use strict';
+
+  var rules = (root.RPG && root.RPG.rules) || (typeof require !== 'undefined' ? require('./rules.js') : null);
+  var seed = (root.RPG && root.RPG.seed) || (typeof require !== 'undefined' ? require('./seed.js') : null);
+
+  var STORAGE_KEY = 'reborn.life-rpg.v1';
+  var memoryRaw = null;          // 无 localStorage 环境（Node / 隐私模式）的兜底
+  var S = null;
+
+  /* ---------- 存储 ---------- */
+
+  function hasLS() {
+    try { return typeof localStorage !== 'undefined' && localStorage; } catch (e) { return false; }
+  }
+
+  function readRaw() {
+    if (hasLS()) { try { return localStorage.getItem(STORAGE_KEY); } catch (e) { return null; } }
+    return memoryRaw;
+  }
+
+  function writeRaw(text) {
+    if (hasLS()) {
+      try { localStorage.setItem(STORAGE_KEY, text); return { ok: true }; }
+      catch (e) { return { ok: false, error: e.message || 'write-failed' }; }
+    }
+    memoryRaw = text;
+    return { ok: true, memoryOnly: true };
+  }
+
+  function save() {
+    var text;
+    try { text = JSON.stringify(S); } catch (e) { return { ok: false, error: 'serialize-failed' }; }
+    return writeRaw(text);
+  }
+
+  function init(now) {
+    if (S) return S;
+    var raw = readRaw();
+    if (raw) {
+      try {
+        var parsed = JSON.parse(raw);
+        if (isUsable(parsed)) { S = parsed; return S; }
+      } catch (e) { /* 坏数据走重建 */ }
+    }
+    S = seed.createState(now || new Date());
+    save();
+    return S;
+  }
+
+  function isUsable(o) {
+    return !!o && typeof o === 'object' &&
+      Array.isArray(o.attributes) && Array.isArray(o.habits) && Array.isArray(o.events);
+  }
+
+  function reset(now) {
+    S = seed.createState(now || new Date());
+    save();
+    return S;
+  }
+
+  /* ---------- 小工具 ---------- */
+
+  function newId(prefix) {
+    return prefix + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+  }
+  function stamp(now) { return (now ? new Date(now) : new Date()).toISOString(); }
+  function findHabit(id) {
+    for (var i = 0; i < S.habits.length; i++) if (S.habits[i].id === id) return S.habits[i];
+    return null;
+  }
+  function findWish(id) {
+    for (var i = 0; i < S.wishes.length; i++) if (S.wishes[i].id === id) return S.wishes[i];
+    return null;
+  }
+  function hasLevelUp(attrId, level) {
+    return S.events.some(function (e) {
+      return e.type === 'levelup' && e.attrId === attrId && e.level === level;
+    });
+  }
+  function periodKeyOf(habit, dayKey) {
+    return rules.getPeriodKey(dayKey, habit.recurrence || { type: 'daily' });
+  }
+
+  /* ---------- 读取 ---------- */
+
+  function getState() { init(); return S; }
+
+  function getDerived(now) {
+    init(now);
+    return rules.recompute(S, rules.getDayKey(now || new Date()));
+  }
+
+  function getToday(now) {
+    init(now);
+    return rules.getTodayList(S, rules.getDayKey(now || new Date()));
+  }
+
+  function getSprint(now) {
+    init(now);
+    return rules.calcSprint(S, rules.getDayKey(now || new Date()));
+  }
+
+  /* ---------- 打卡 / 撤销 ---------- */
+
+  function checkin(habitId, now) {
+    init(now);
+    var at = now || new Date();
+    var dayKey = rules.getDayKey(at);
+    var h = findHabit(habitId);
+    if (!h) return { ok: false, reason: 'no-habit' };
+    if (!h.enabled) return { ok: false, reason: 'disabled' };
+
+    var pk = periodKeyOf(h, dayKey);
+    if (rules.isChecked(S, h.id, pk)) return { ok: false, reason: 'already' };
+
+    var beforeLevel = rules.levelFromXp(rules.attrTotalXp(S, h.attrId)).level;
+    var streak = rules.streakDays(S, dayKey);
+    var factor = rules.bonusFactor(streak, S.settings.streakBonus);
+    var xp = rules.applyBonus(h.xp, factor);
+    var coins = rules.checkinCoins(xp, S.settings.coinPerCheckin);
+
+    S.events.push({
+      id: newId('e'), ts: stamp(at), day: dayKey, periodKey: pk,
+      type: 'checkin', habitId: h.id, attrId: h.attrId, xp: xp, coins: coins
+    });
+
+    var afterLevel = rules.levelFromXp(rules.attrTotalXp(S, h.attrId)).level;
+    var levelUps = [];
+    for (var lv = beforeLevel + 1; lv <= afterLevel; lv++) {
+      if (hasLevelUp(h.attrId, lv)) continue;              // 同一等级只发一次，防刷币
+      var lc = rules.levelUpCoins(lv);
+      S.events.push({
+        id: newId('e'), ts: stamp(at), day: dayKey,
+        type: 'levelup', attrId: h.attrId, level: lv, coins: lc
+      });
+      levelUps.push({ level: lv, coins: lc });
+    }
+
+    var saved = save();
+    return {
+      ok: true, xp: xp, coins: coins, factor: factor, streak: streak,
+      levelUps: levelUps, dayKey: dayKey, periodKey: pk, saved: saved.ok
+    };
+  }
+
+  function uncheck(habitId, now) {
+    init(now);
+    var at = now || new Date();
+    var dayKey = rules.getDayKey(at);
+    var h = findHabit(habitId);
+    if (!h) return { ok: false, reason: 'no-habit' };
+
+    var pk = periodKeyOf(h, dayKey);
+    var target = null;
+    for (var i = S.events.length - 1; i >= 0; i--) {
+      var e = S.events[i];
+      if (e.habitId === h.id && e.periodKey === pk && (e.type === 'checkin' || e.type === 'uncheck')) { target = e; break; }
+    }
+    if (!target || target.type !== 'checkin') return { ok: false, reason: 'not-checked' };
+    if (target.day !== dayKey) return { ok: false, reason: 'expired' };   // 只能撤当天的
+
+    S.events.push({
+      id: newId('e'), ts: stamp(at), day: dayKey, periodKey: pk,
+      type: 'uncheck', habitId: h.id, attrId: h.attrId, xp: target.xp, coins: target.coins
+    });
+
+    var saved = save();
+    return { ok: true, revertedXp: target.xp, revertedCoins: target.coins, saved: saved.ok };
+  }
+
+  /* ---------- 心愿 ---------- */
+
+  function wishCost(wish) { return Math.round((wish.priceYuan || 0) * 10); }
+
+  function redeem(wishId, now) {
+    init(now);
+    var at = now || new Date();
+    var w = findWish(wishId);
+    if (!w) return { ok: false, reason: 'no-wish' };
+    if (w.redeemedAt) return { ok: false, reason: 'redeemed' };
+    var cost = wishCost(w);
+    var coins = getDerived(at).coins;
+    if (coins < cost) return { ok: false, reason: 'not-enough', coins: coins, cost: cost };
+
+    S.events.push({ id: newId('e'), ts: stamp(at), day: rules.getDayKey(at), type: 'redeem', wishId: w.id, coins: cost });
+    w.redeemedAt = rules.getDayKey(at);
+    var saved = save();
+    return { ok: true, cost: cost, coins: coins - cost, saved: saved.ok };
+  }
+
+  function addWish(draft) {
+    init();
+    if (!draft || !String(draft.title || '').trim()) return { ok: false, reason: 'empty-title' };
+    var price = Number(draft.priceYuan);
+    if (!isFinite(price) || price <= 0) return { ok: false, reason: 'bad-price' };
+    var w = {
+      id: newId('w'), title: String(draft.title).trim(), priceYuan: price,
+      icon: draft.icon || '🎁', createdAt: rules.getDayKey(new Date()), redeemedAt: null
+    };
+    S.wishes.push(w);
+    save();
+    return { ok: true, wish: w };
+  }
+
+  function removeWish(wishId) {
+    init();
+    var w = findWish(wishId);
+    if (!w) return { ok: false, reason: 'no-wish' };
+    if (w.redeemedAt) return { ok: false, reason: 'redeemed' };
+    S.wishes = S.wishes.filter(function (x) { return x.id !== wishId; });
+    save();
+    return { ok: true };
+  }
+
+  /* ---------- 任务与分类 ---------- */
+
+  function normalizeRecurrence(rec) {
+    var out = { type: 'daily', weekdays: [], monthDay: null, yearMonth: null, yearDay: null };
+    if (!rec) return out;
+    if (['daily', 'weekly', 'monthly', 'yearly'].indexOf(rec.type) >= 0) out.type = rec.type;
+    if (out.type === 'weekly') {
+      var wd = Array.isArray(rec.weekdays) ? rec.weekdays : [];
+      out.weekdays = wd.map(Number).filter(function (n) { return n >= 1 && n <= 7; })
+        .filter(function (n, i, arr) { return arr.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+    }
+    if (out.type === 'monthly') {
+      var md = Number(rec.monthDay);
+      out.monthDay = (md >= 1 && md <= 31) ? md : 1;
+    }
+    if (out.type === 'yearly') {
+      var m = Number(rec.yearMonth), d = Number(rec.yearDay);
+      out.yearMonth = (m >= 1 && m <= 12) ? m : 1;
+      out.yearDay = (d >= 1 && d <= 31) ? d : 1;
+    }
+    return out;
+  }
+
+  function addHabit(draft) {
+    init();
+    if (!draft || !String(draft.title || '').trim()) return { ok: false, reason: 'empty-title' };
+    var xp = Number(draft.xp);
+    if (!isFinite(xp) || xp <= 0) return { ok: false, reason: 'bad-xp' };
+    var attr = S.attributes.some(function (a) { return a.id === draft.attrId; });
+    if (!attr) return { ok: false, reason: 'bad-attr' };
+
+    var order = S.habits.reduce(function (m, h) { return Math.max(m, h.order || 0); }, 0) + 1;
+    var h = {
+      id: newId('h'),
+      attrId: draft.attrId,
+      categoryId: draft.categoryId || null,
+      title: String(draft.title).trim(),
+      xp: Math.round(xp),
+      order: order,
+      enabled: true,
+      createdAt: rules.getDayKey(new Date()),
+      recurrence: normalizeRecurrence(draft.recurrence)
+    };
+    S.habits.push(h);
+    save();
+    return { ok: true, habit: h };
+  }
+
+  function updateHabit(habitId, patch) {
+    init();
+    var h = findHabit(habitId);
+    if (!h) return { ok: false, reason: 'no-habit' };
+    if (patch.title !== undefined) {
+      if (!String(patch.title).trim()) return { ok: false, reason: 'empty-title' };
+      h.title = String(patch.title).trim();
+    }
+    if (patch.xp !== undefined) {
+      var xp = Number(patch.xp);
+      if (!isFinite(xp) || xp <= 0) return { ok: false, reason: 'bad-xp' };
+      h.xp = Math.round(xp);
+    }
+    if (patch.attrId !== undefined) h.attrId = patch.attrId;
+    if (patch.categoryId !== undefined) h.categoryId = patch.categoryId || null;
+    if (patch.recurrence !== undefined) h.recurrence = normalizeRecurrence(patch.recurrence);
+    save();
+    return { ok: true, habit: h };
+  }
+
+  function setHabitEnabled(habitId, enabled) {
+    init();
+    var h = findHabit(habitId);
+    if (!h) return { ok: false, reason: 'no-habit' };
+    h.enabled = !!enabled;
+    save();
+    return { ok: true };
+  }
+
+  function moveHabit(habitId, dir) {
+    init();
+    var list = S.habits.slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    var i = list.findIndex(function (h) { return h.id === habitId; });
+    if (i < 0) return { ok: false, reason: 'no-habit' };
+    var j = i + (dir > 0 ? 1 : -1);
+    if (j < 0 || j >= list.length) return { ok: false, reason: 'edge' };
+    var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+    list.forEach(function (h, idx) { h.order = idx + 1; });
+    save();
+    return { ok: true };
+  }
+
+  function removeHabit(habitId) {
+    init();
+    var used = S.events.some(function (e) { return e.habitId === habitId; });
+    if (used) return { ok: false, reason: 'has-history' };  // 有历史只能停用
+    S.habits = S.habits.filter(function (h) { return h.id !== habitId; });
+    save();
+    return { ok: true };
+  }
+
+  function addCategory(attrId, name) {
+    init();
+    if (!String(name || '').trim()) return { ok: false, reason: 'empty-name' };
+    var c = { id: newId('c'), attrId: attrId, name: String(name).trim() };
+    S.categories.push(c);
+    save();
+    return { ok: true, category: c };
+  }
+
+  function removeCategory(categoryId) {
+    init();
+    S.categories = S.categories.filter(function (c) { return c.id !== categoryId; });
+    S.habits.forEach(function (h) { if (h.categoryId === categoryId) h.categoryId = null; });
+    save();
+    return { ok: true };
+  }
+
+  function categoriesOf(attrId) {
+    init();
+    return S.categories.filter(function (c) { return c.attrId === attrId; });
+  }
+
+  /* ---------- 冲刺 ---------- */
+
+  function setSprint(cfg) {
+    init();
+    var sp = S.settings.sprint;
+    if (cfg.title !== undefined) sp.title = String(cfg.title || '');
+    if (cfg.startDay !== undefined) sp.startDay = cfg.startDay || null;
+    if (cfg.endDay !== undefined) sp.endDay = cfg.endDay || null;
+    if (cfg.enabled !== undefined) sp.enabled = !!cfg.enabled;
+    if (cfg.habitIds !== undefined) sp.habitIds = (cfg.habitIds || []).slice();
+    if (sp.enabled && sp.startDay && sp.endDay && sp.startDay > sp.endDay) {
+      sp.enabled = false;
+      save();
+      return { ok: false, reason: 'start-after-end' };
+    }
+    save();
+    return { ok: true, sprint: sp };
+  }
+
+  // 把当前全部启用任务同步进快照
+  function syncSprintHabits() {
+    init();
+    S.settings.sprint.habitIds = S.habits.filter(function (h) { return h.enabled; }).map(function (h) { return h.id; });
+    save();
+    return { ok: true, count: S.settings.sprint.habitIds.length };
+  }
+
+  /* ---------- 导入导出 ---------- */
+
+  function exportJson(now) {
+    init();
+    return JSON.stringify({
+      app: 'reborn-life-rpg',
+      exportedAt: stamp(now || new Date()),
+      version: S.version,
+      data: S
+    }, null, 2);
+  }
+
+  function importJson(text) {
+    var parsed;
+    try { parsed = JSON.parse(text); } catch (e) { return { ok: false, reason: 'bad-json' }; }
+    var data = parsed && parsed.data ? parsed.data : parsed;
+    if (!isUsable(data)) return { ok: false, reason: 'bad-shape' };
+    if (typeof data.version !== 'number') return { ok: false, reason: 'bad-version' };
+    if (data.version !== 1) return { ok: false, reason: 'unsupported-version' };
+    S = data;
+    var saved = save();
+    return { ok: true, saved: saved.ok, habits: data.habits.length, events: data.events.length };
+  }
+
+  /* ---------- 自检 ---------- */
+
+  function selfCheck(now) {
+    init(now);
+    var at = now || new Date();
+    var dayKey = rules.getDayKey(at);
+    var problems = [];
+    var d = rules.recompute(S, dayKey);
+
+    // 1. 等级公式与截图反算一致：145 XP 应为 Lv2 45/150
+    var probe = rules.levelFromXp(145);
+    if (probe.level !== 2 || probe.xpInLevel !== 45 || probe.need !== 150) {
+      problems.push('等级公式异常：145 XP 得到 Lv' + probe.level + ' ' + probe.xpInLevel + '/' + probe.need);
+    }
+    // 2. 每日任务数 == 主列表长度（无周期任务时）
+    if (!S.habits.some(function (h) { return h.enabled && (h.recurrence || {}).type && h.recurrence.type !== 'daily'; })) {
+      if (rules.getTodayList(S, dayKey).main.length !== S.habits.filter(function (h) { return h.enabled; }).length) {
+        problems.push('今日列表长度与启用任务数不一致');
+      }
+    }
+    // 3. 今日已完成数不应超过总数
+    var today = rules.getTodayList(S, dayKey);
+    if (today.doneCount > today.total) problems.push('已完成数超过总数');
+
+    // 4. 金币 = 打卡币 + 升级币 − 兑换币
+    var fromCheckin = 0, fromLevel = 0, fromRedeem = 0;
+    rules.collectChecked(S);
+    Object.keys(rules.collectChecked(S)).forEach(function (k) { fromCheckin += rules.collectChecked(S)[k].coins || 0; });
+    S.events.forEach(function (e) {
+      if (e.type === 'levelup') fromLevel += e.coins || 0;
+      if (e.type === 'redeem') fromRedeem += e.coins || 0;
+    });
+    if (d.coins !== fromCheckin + fromLevel - fromRedeem) problems.push('金币结算不自洽');
+
+    return {
+      ok: problems.length === 0,
+      problems: problems,
+      dayKey: dayKey,
+      derived: d,
+      today: today,
+      sprint: rules.calcSprint(S, dayKey)
+    };
+  }
+
+  var api = {
+    STORAGE_KEY: STORAGE_KEY,
+    init: init,
+    reset: reset,
+    getState: getState,
+    getDerived: getDerived,
+    getToday: getToday,
+    getSprint: getSprint,
+    checkin: checkin,
+    uncheck: uncheck,
+    wishCost: wishCost,
+    redeem: redeem,
+    addWish: addWish,
+    removeWish: removeWish,
+    addHabit: addHabit,
+    updateHabit: updateHabit,
+    setHabitEnabled: setHabitEnabled,
+    moveHabit: moveHabit,
+    removeHabit: removeHabit,
+    addCategory: addCategory,
+    removeCategory: removeCategory,
+    categoriesOf: categoriesOf,
+    setSprint: setSprint,
+    syncSprintHabits: syncSprintHabits,
+    exportJson: exportJson,
+    importJson: importJson,
+    selfCheck: selfCheck
+  };
+
+  root.RPG = root.RPG || {};
+  root.RPG.store = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

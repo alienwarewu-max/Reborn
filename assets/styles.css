@@ -1,0 +1,100 @@
+/* 人生 RPG · 基础样式（P1 只搭骨架，P2 再补完整视觉） */
+:root {
+  --bg: #080b14;
+  --bg-soft: #0f1424;
+  --card: #131a2c;
+  --card-hover: #182136;
+  --line: #232c44;
+  --text: #e8ecf7;
+  --text-soft: #8b95ad;
+  --gold: #fbbf24;
+  --ok: #34d399;
+  --bad: #f87171;
+  --radius: 14px;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 20px 16px 48px;
+  background:
+    radial-gradient(1100px 520px at 50% -12%, #16203a 0%, transparent 62%),
+    var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap { max-width: 1000px; margin: 0 auto; }
+
+.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.title { font-size: 22px; font-weight: 600; letter-spacing: 0.5px; margin: 0; }
+.sub { color: var(--text-soft); font-size: 13px; margin: 4px 0 0; }
+.badge {
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--bg-soft); font-size: 12px; color: var(--text-soft);
+}
+.badge b { color: var(--gold); }
+
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+.grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+.card h2 { font-size: 13px; font-weight: 500; color: var(--text-soft); margin: 0 0 8px; letter-spacing: 0.4px; }
+.num { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.num small { font-size: 12px; color: var(--text-soft); font-weight: 400; margin-left: 6px; }
+
+.row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 0; border-top: 1px solid var(--line);
+}
+.row:first-of-type { border-top: none; }
+.row .name { flex: 1; min-width: 0; }
+.row .meta { color: var(--text-soft); font-size: 12px; }
+.row.done .name { color: var(--text-soft); text-decoration: line-through; }
+.row .xp { color: var(--gold); font-variant-numeric: tabular-nums; font-size: 13px; }
+.tag {
+  display: inline-block; padding: 1px 7px; margin-left: 6px;
+  border-radius: 6px; background: #1e2740; color: #9fb0d0; font-size: 11px;
+}
+.tag.warn { background: #3a2a12; color: var(--gold); }
+
+.bar { height: 4px; border-radius: 99px; background: #1c2438; overflow: hidden; margin-top: 8px; }
+.bar > i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #3b82f6, #22d3ee); }
+
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+button {
+  font: inherit; font-size: 13px; cursor: pointer;
+  padding: 8px 14px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text);
+  transition: background 0.15s, border-color 0.15s;
+}
+button:hover { background: var(--card-hover); border-color: #35415f; }
+button.primary { background: #1d4ed8; border-color: #2563eb; }
+button.primary:hover { background: #2563eb; }
+button.danger { color: var(--bad); border-color: #4a2230; }
+
+pre {
+  margin: 10px 0 0; padding: 12px; border-radius: 10px;
+  background: #070a12; border: 1px solid var(--line);
+  color: #a9b6d0; font-size: 12px; line-height: 1.55;
+  max-height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+}
+.ok { color: var(--ok); }
+.bad { color: var(--bad); }
+.foot { color: #5c6780; font-size: 12px; text-align: center; margin-top: 26px; }
+
+@media (max-width: 860px) {
+  .grid { grid-template-columns: repeat(2, 1fr); }
+  .grid-2 { grid-template-columns: 1fr; }
+  .num { font-size: 20px; }
+}
