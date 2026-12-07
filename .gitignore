@@ -1,0 +1,23 @@
+# 系统与编辑器临时文件
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+~$*
+
+# 办公文件临时锁
+~$*.docx
+~$*.xlsx
+~$*.pptx
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# WorkBuddy 本地数据与记忆（含个人笔记，不入库）
+.workbuddy/
