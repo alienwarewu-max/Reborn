@@ -46,7 +46,7 @@
 
     return {
       version: 2,
-      player: { name: '张小满', createdAt: stamp },
+      player: { name: '张小满', avatar: null, createdAt: stamp },
       settings: {
         streakBonus: true,
         coinPerCheckin: 0.1,

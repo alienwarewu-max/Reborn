@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>人生 RPG · 打卡练级器（P1 自检页）</title>
-<link rel="stylesheet" href="assets/styles.css?v=20261207c">
+<link rel="stylesheet" href="assets/styles.css?v=20261207d">
 </head>
 <body>
 <div class="wrap">
@@ -13,23 +13,36 @@
   <header class="top">
     <div>
       <h1 class="title">人生 RPG · 打卡练级器</h1>
-      <p class="sub">P1 数据地基自检页 · 数据只存在这台设备的浏览器里</p>
+      <p class="sub">把日子过成练级 · 数据只存在这台设备的浏览器里</p>
     </div>
     <div class="top-right">
       <div class="clock">
         <div class="clk-time" id="clkTime">--:--:--</div>
         <div class="clk-date" id="clkDate">加载中…</div>
       </div>
-      <span class="badge" id="lvBadge">总等级 <b>Lv.0</b></span>
+      <div class="player">
+        <button type="button" class="ava" id="btnAvatar" title="点击上传头像">
+          <img id="avaImg" alt="头像" hidden>
+          <span id="avaFallback">玩</span>
+        </button>
+        <div class="pinfo">
+          <div class="pname" id="pName" title="点击改名">玩家</div>
+          <div class="plv" id="pLv">Lv.0 · 总等级</div>
+        </div>
+      </div>
       <a class="btn-link" href="admin.html">后台管理 →</a>
     </div>
   </header>
 
-  <section class="grid" id="statGrid">
-    <div class="card"><h2>累计 XP</h2><div class="num" id="sTotal">0</div></div>
-    <div class="card"><h2>金币</h2><div class="num" id="sCoins">0</div></div>
-    <div class="card"><h2>活跃天数</h2><div class="num" id="sDays">0</div></div>
-    <div class="card"><h2>今日已完成</h2><div class="num" id="sToday">0/0</div></div>
+  <section class="grid-stat">
+    <div class="stat-col">
+      <div class="card"><h2>累计 XP</h2><div class="num" id="sTotal">0</div></div>
+      <div class="card"><h2>金币</h2><div class="num" id="sCoins">0</div></div>
+    </div>
+    <div class="stat-col">
+      <div class="card"><h2>活跃天数</h2><div class="num" id="sDays">0</div></div>
+      <div class="card"><h2>今日已完成</h2><div class="num" id="sToday">0/0</div></div>
+    </div>
   </section>
 
   <section class="card" id="sprintCard" style="display:none;margin-bottom:12px">
@@ -68,14 +81,15 @@
     <pre id="out">点「运行自检」开始。</pre>
   </section>
 
-  <div class="foot">v0.1 · <span id="ver">20261207a</span> · P1 数据地基（界面将在 P2 重做）</div>
+  <div class="foot">v0.1 · <span id="ver">20261207d</span> · P1 数据地基（界面将在 P2 重做）</div>
 </div>
 
 <input type="file" id="fileInput" accept="application/json,.json" style="display:none">
+<input type="file" id="avatarInput" accept="image/*" style="display:none">
 
-<script src="assets/rules.js?v=20261207c"></script>
-<script src="assets/seed.js?v=20261207c"></script>
-<script src="assets/store.js?v=20261207c"></script>
-<script src="assets/app.js?v=20261207c"></script>
+<script src="assets/rules.js?v=20261207d"></script>
+<script src="assets/seed.js?v=20261207d"></script>
+<script src="assets/store.js?v=20261207d"></script>
+<script src="assets/app.js?v=20261207d"></script>
 </body>
 </html>

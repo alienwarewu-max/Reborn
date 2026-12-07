@@ -162,12 +162,19 @@
   }
 
   // 打卡窗口：建议日之前锁住（淡显、不可打）；建议日当天起到本周期结束可打（错过了还能补）
-  function checkinWindow(dayKey, rec) {
-    if (recurrenceType(rec) === 'daily') return { openFrom: dayKey, locked: false };
+  // 打卡窗口
+  // 优先级：**生效区间 > 循环建议日**
+  //   - 设了区间：只要今天在区间内（调用方已校验），本周期任意一天都能打，建议日只作高亮
+  //   - 没设区间：按建议日锁，未到日子不能提前刷分
+  function checkinWindow(dayKey, rec, habit) {
+    if (recurrenceType(rec) === 'daily') return { openFrom: dayKey, locked: false, byRange: false };
+    if (habit && (habit.activeFrom || habit.activeTo)) {
+      return { openFrom: habit.activeFrom || null, locked: false, byRange: true };
+    }
     var days = periodSuggestedDays(dayKey, rec);
-    if (!days.length) return { openFrom: null, locked: false };   // 未指定日期 = 本周期任意一天
+    if (!days.length) return { openFrom: null, locked: false, byRange: false };   // 未指定日期 = 本周期任意一天
     var openFrom = days.slice().sort()[0];
-    return { openFrom: openFrom, locked: dayKey < openFrom };
+    return { openFrom: openFrom, locked: dayKey < openFrom, byRange: false };
   }
 
   function recurrenceLabel(rec) {
@@ -312,11 +319,11 @@
       var rec = h.recurrence || { type: 'daily' };
       var pk = getPeriodKey(dayKey, rec);
       var done = !!checked[h.id + '|' + pk];
-      var win = checkinWindow(dayKey, rec);
+      var win = checkinWindow(dayKey, rec, h);
       var item = {
         habitId: h.id, habit: h, periodKey: pk, done: done,
         isPeriodic: recurrenceType(rec) !== 'daily',
-        locked: win.locked && !done, openFrom: win.openFrom,
+        locked: win.locked && !done, openFrom: win.openFrom, byRange: win.byRange,
         suggestedOn: null, isSuggestedToday: false
       };
 

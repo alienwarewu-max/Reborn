@@ -28,11 +28,12 @@
     var today = store.getToday();
     var sprint = store.getSprint();
 
-    $('lvBadge').innerHTML = '总等级 <b>Lv.' + d.level + '</b>';
     $('sTotal').innerHTML = d.totalXp + '<small>今日 +' + d.todayXp + '</small>';
     $('sCoins').innerHTML = d.coins + '<small>币</small>';
     $('sDays').innerHTML = d.activeDays + '<small>天</small>';
     $('sToday').innerHTML = today.doneCount + '/' + today.total;
+    $('pLv').innerHTML = '<b>Lv.' + d.level + '</b> · 总等级';
+    renderPlayer();
 
     if (sprint) {
       $('sprintCard').style.display = 'block';
@@ -65,6 +66,7 @@
       if (i.isPeriodic) {
         if (i.locked) tag = '<span class="tag">' + esc(label) + ' · 建议日 ' + esc((i.openFrom || '').slice(5)) + '</span>';
         else if (i.isSuggestedToday) tag = '<span class="tag warn">' + esc(label) + ' · 今天</span>';
+        else if (i.byRange) tag = '<span class="tag">' + esc(label) + ' · 区间内</span>';
         else tag = '<span class="tag">' + esc(label) + '</span>';
       }
       var doneTag = i.done ? '<span class="tag">已完成</span>' : '';
@@ -72,17 +74,20 @@
       if (i.done) btn = '<button data-act="uncheck" data-id="' + h.id + '">撤销</button>';
       else if (i.locked) btn = '<button disabled title="建议日 ' + esc(i.openFrom || '') + ' 起才能打卡">未到建议日</button>';
       else btn = '<button data-act="checkin" data-id="' + h.id + '">打卡</button>';
+      var meta = esc(attrName(h.attrId)) + ' · ' + esc(label);
+      if (h.activeFrom || h.activeTo) {
+        meta += ' · 区间 ' + esc(h.activeFrom || '不限') + '~' + esc(h.activeTo || '不限');
+      }
       return '' +
         '<div class="row' + (i.done ? ' done' : '') + (i.locked ? ' locked' : '') + '" data-habit="' + h.id + '">' +
           '<span>' + (h.icon || '📌') + '</span>' +
           '<div class="name">' + esc(h.title) + tag + doneTag +
-            '<div class="meta">' + esc(attrName(h.attrId)) + ' · ' + esc(label) + '</div>' +
+            '<div class="meta">' + meta + '</div>' +
           '</div>' +
           '<span class="xp">' + (i.done ? '已入账' : '+' + h.xp + ' XP') + '</span>' +
           btn +
         '</div>';
     }).join('');
-
     if (today.folded.length) {
       $('foldedWrap').style.display = 'block';
       $('foldedHead').textContent = '其他周期任务 (' + today.folded.length + ')';
@@ -105,6 +110,68 @@
     return a ? a.name : id;
   }
 
+  /* ---------- 角色：头像与名称 ---------- */
+
+  function renderPlayer() {
+    var p = store.getState().player || {};
+    var name = p.name || '玩家';
+    $('pName').textContent = name;
+    $('avaFallback').textContent = name.slice(0, 1);
+    var img = $('avaImg');
+    if (p.avatar) {
+      if (img.getAttribute('src') !== p.avatar) img.src = p.avatar;
+      img.hidden = false;
+      $('avaFallback').hidden = true;
+    } else {
+      img.hidden = true;
+      img.removeAttribute('src');
+      $('avaFallback').hidden = false;
+    }
+  }
+
+  // 头像统一缩到 192px 正方形（居中裁切）+ JPEG 0.82，避免 dataURL 撑爆 localStorage
+  function shrinkToAvatar(src, cb) {
+    var img = new Image();
+    img.onload = function () {
+      var side = Math.min(img.width, img.height);
+      var sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+      var out = 192;
+      var cv = document.createElement('canvas');
+      cv.width = out; cv.height = out;
+      var ctx = cv.getContext('2d');
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, out, out);
+      try { cb(cv.toDataURL('image/jpeg', 0.82)); } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = src;
+  }
+
+  function editName() {
+    var box = $('pName');
+    if (box.querySelector('input')) return;
+    var cur = (store.getState().player || {}).name || '';
+    box.innerHTML = '<input class="nameIn" maxlength="12" value="' + esc(cur) + '">';
+    var inp = box.querySelector('input');
+    inp.focus();
+    inp.select();
+
+    var done = false;
+    function commit(accept) {
+      if (done) return;
+      done = true;
+      if (!accept) { renderPlayer(); return; }
+      var res = store.updatePlayer({ name: inp.value });
+      renderPlayer();
+      if (!res.ok) log('改名失败：' + (REASON_TEXT[res.reason] || res.reason), 'bad');
+      else log('已改名为「' + res.player.name + '」', 'ok');
+    }
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+    });
+    inp.addEventListener('blur', function () { commit(true); });
+  }
+
   /* ---------- 交互 ---------- */
 
   var REASON_TEXT = {
@@ -114,7 +181,10 @@
     'disabled': '任务已停用',
     'no-habit': '任务不存在',
     'not-checked': '还没有打卡记录',
-    'expired': '只能撤销当天的打卡'
+    'expired': '只能撤销当天的打卡',
+    'empty-name': '名称不能为空',
+    'avatar-too-large': '头像文件太大，换一张小一点的',
+    'bad-avatar': '头像格式不支持'
   };
 
   document.addEventListener('click', function (e) {
@@ -136,6 +206,12 @@
     }
 
     var id2 = e.target && e.target.id;
+    var hit = e.target && e.target.closest ? e.target.closest('#btnAvatar, #pName') : null;
+    if (hit) {
+      if (hit.id === 'btnAvatar') { $('avatarInput').click(); return; }
+      editName();
+      return;
+    }
     if (id2 === 'btnCheck') {
       var sc = store.selfCheck();
       log(sc.ok
@@ -186,6 +262,24 @@
       render();
     };
     reader.readAsText(f);
+    e.target.value = '';
+  });
+
+  $('avatarInput').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (f.type && f.type.indexOf('image/') !== 0) { log('请选择图片文件（jpg / png / webp）', 'bad'); e.target.value = ''; return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      shrinkToAvatar(String(reader.result), function (dataUrl) {
+        if (!dataUrl) { log('头像处理失败，换一张图试试', 'bad'); return; }
+        var res = store.updatePlayer({ avatar: dataUrl });
+        renderPlayer();
+        if (!res.ok) log('头像保存失败：' + (REASON_TEXT[res.reason] || res.reason), 'bad');
+        else log('头像已更新（' + Math.round(dataUrl.length / 1024) + ' KB，存在本机浏览器）', 'ok');
+      });
+    };
+    reader.readAsDataURL(f);
     e.target.value = '';
   });
 

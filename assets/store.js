@@ -134,7 +134,8 @@
     if (rules.isChecked(S, h.id, pk)) return { ok: false, reason: 'already' };
 
     // 未到建议日不让打：提前刷分会让「每周三」这类配置失去意义
-    var win = rules.checkinWindow(dayKey, h.recurrence || { type: 'daily' });
+    // 例外：设了生效区间的任务区间最优先，区间内本周期任意一天可打
+    var win = rules.checkinWindow(dayKey, h.recurrence || { type: 'daily' }, h);
     if (win.locked) return { ok: false, reason: 'locked', openFrom: win.openFrom };
 
     var beforeLevel = rules.levelFromXp(rules.attrTotalXp(S, h.attrId)).level;
@@ -408,6 +409,36 @@
     return S.habits.filter(function (h) { return h.attrId === attrId; });
   }
 
+  /* ---------- 玩家（头像 / 名称） ---------- */
+
+  // 头像存成 dataURL 直接进 localStorage；超过 400KB 拒绝，避免撑爆 5MB 配额
+  var AVATAR_MAX = 400000;
+  var NAME_MAX = 12;
+
+  function updatePlayer(patch) {
+    init();
+    if (!S.player) S.player = { name: '玩家', createdAt: rules.getDayKey(new Date()), avatar: null };
+    if (!patch) return { ok: true, player: S.player };
+
+    if (patch.name !== undefined) {
+      var n = String(patch.name || '').trim();
+      if (!n) return { ok: false, reason: 'empty-name' };
+      S.player.name = n.slice(0, NAME_MAX);
+    }
+    if (patch.avatar !== undefined) {
+      if (patch.avatar === null || patch.avatar === '') {
+        S.player.avatar = null;
+      } else {
+        var av = String(patch.avatar);
+        if (av.slice(0, 5) !== 'data:') return { ok: false, reason: 'bad-avatar' };
+        if (av.length > AVATAR_MAX) return { ok: false, reason: 'avatar-too-large' };
+        S.player.avatar = av;
+      }
+    }
+    save();
+    return { ok: true, player: S.player };
+  }
+
   /* ---------- 属性 ---------- */
 
   function updateAttribute(attrId, patch) {
@@ -571,6 +602,7 @@
     removeCategory: removeCategory,
     categoriesOf: categoriesOf,
     habitsOf: habitsOf,
+    updatePlayer: updatePlayer,
     addAttribute: addAttribute,
     updateAttribute: updateAttribute,
     setSprint: setSprint,

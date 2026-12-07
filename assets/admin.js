@@ -137,6 +137,43 @@
     $('recHint').textContent = hint;
   }
 
+  /* ---------- 图标选择器 ---------- */
+
+  var EMOJI_GROUPS = [
+    { name: '健康 / 运动', list: ['💪', '🏃', '🚶', '🚴', '🏊', '🧘', '🏋️', '😴', '🛏️', '🥗', '💧', '🍎', '☀️', '🌙', '🩺', '🦷', '🧴', '🫁'] },
+    { name: '学习 / 输入', list: ['📚', '📖', '📝', '🧠', '🔍', '🎧', '🗣️', '🧩', '💡', '🎓', '📰', '🖊️', '⌨️', '📐', '🧪', '🗺️', '📅', '🈶'] },
+    { name: '财务', list: ['💰', '💵', '🧾', '📈', '📉', '💳', '🏦', '🪙', '📊', '🧮', '🏠', '🚗', '🛒', '🎁', '📦', '🔖'] },
+    { name: '社交 / 情感', list: ['🤝', '💬', '📞', '❤️', '🫶', '🎉', '🍻', '☕', '👨‍👩‍👧', '🐶', '🐱', '🌹', '💌', '🫂', '🙏', '🥂'] },
+    { name: '事业 / 执行', list: ['🚀', '🎯', '💼', '⏰', '📌', '📋', '✅', '🔧', '⚙️', '🏆', '🔥', '⭐', '🧭', '🖥️', '📱', '🗂️'] },
+    { name: '创作 / 生活', list: ['✍️', '🎨', '🎸', '🎬', '📷', '🎤', '🧶', '🌱', '🍵', '🧹', '🍳', '🎮', '🧳', '🛠️', '🪴', '🕯️'] }
+  ];
+
+  function buildEmojiPanel() {
+    var html = '';
+    EMOJI_GROUPS.forEach(function (g) {
+      html += '<div class="em-group">' + esc(g.name) + '</div>';
+      g.list.forEach(function (em) {
+        html += '<button type="button" class="em" data-em="' + em + '" title="' + em + '">' + em + '</button>';
+      });
+    });
+    $('emojiPanel').innerHTML = html;
+  }
+
+  function markEmoji() {
+    var cur = $('fIcon').value.trim();
+    Array.prototype.forEach.call($('emojiPanel').querySelectorAll('.em'), function (b) {
+      b.classList.toggle('on', b.getAttribute('data-em') === cur);
+    });
+  }
+
+  function toggleEmoji(show) {
+    var box = $('emojiPanel');
+    var want = (show === undefined) ? box.hidden : !!show;
+    box.hidden = !want;
+    $('btnEmoji').classList.toggle('on', want);
+    if (want) markEmoji();
+  }
+
   /* ---------- 表单：载入 / 重置 / 保存 ---------- */
 
   function resetForm() {
@@ -147,6 +184,7 @@
     $('taskForm').reset();
     $('fXp').value = 50;
     $('fIcon').value = '';
+    toggleEmoji(false);
     $('fType').value = 'daily';
     $('fMonthDay').value = 1;
     $('fYearMonth').value = 1;
@@ -176,6 +214,8 @@
     $('fTitle').value = h.title;
     $('fXp').value = h.xp;
     $('fIcon').value = h.icon || '';
+    toggleEmoji(false);
+    markEmoji();
     fillAttrSelect($('fAttr'), h.attrId);
     syncCatOptions(h.categoryId || '');
 
@@ -227,6 +267,7 @@
   });
 
   $('fAttr').addEventListener('change', function () { syncCatOptions(''); syncRecurUI(); });
+  $('fIcon').addEventListener('input', function () { if (!$('emojiPanel').hidden) markEmoji(); });
   $('fType').addEventListener('change', function () { syncRecurUI(); });
   $('fMonthDay').addEventListener('change', function () { syncRecurUI(); });
   $('fYearMonth').addEventListener('change', function () { syncRecurUI(); });
@@ -422,8 +463,21 @@
   /* ---------- 事件 ---------- */
 
   document.addEventListener('click', function (e) {
-    var btn = e.target && e.target.closest ? e.target.closest('button') : null;
+    var closest = function (sel) { return e.target && e.target.closest ? e.target.closest(sel) : null; };
+
+    // 点面板外任意处 → 收起图标选择器
+    if (!closest('.emoji-panel') && !closest('#btnEmoji')) toggleEmoji(false);
+
+    var btn = closest('button');
     if (!btn) return;
+
+    if (btn.id === 'btnEmoji') { toggleEmoji(); return; }
+    if (btn.hasAttribute('data-em')) {
+      $('fIcon').value = btn.getAttribute('data-em');
+      markEmoji();
+      toggleEmoji(false);
+      return;
+    }
 
     // 任务：编辑 / 停用 / 删除 / 排序
     if (btn.hasAttribute('data-edit')) { loadHabit(btn.getAttribute('data-edit')); return; }
@@ -572,6 +626,7 @@
     $('fYearDay').value = 1;
 
     store.init();
+    buildEmojiPanel();
     render();
     resetForm();
   })();

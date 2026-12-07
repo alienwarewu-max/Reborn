@@ -290,6 +290,62 @@ store.setSprint({ enabled: true, title: 't', startDay: '2026-12-07', endDay: '20
 eq('冲刺分母按生效区间截断为 14 次', store.getSprint().total, 14);
 
 /* ---------------------------------------------------------------- */
+group('13. 生效区间最优先（区间内不按建议日锁）');
+
+store.reset(at(2026, 12, 7, 10));
+
+// 对照组：没有区间 → 周一打「每周三」被锁
+var plainWeek = store.addHabit({ title: '每周三复盘', attrId: 'study', xp: 30, recurrence: { type: 'weekly', weekdays: [3] } });
+eq('无区间的周任务周一仍锁定', store.checkin(plainWeek.habit.id, at(2026, 12, 7, 10)).reason, 'locked');
+
+// 实验组：同样配置但设了区间 → 区间内任意一天可打
+var campWeek = store.addHabit({
+  title: '冲刺期周三复盘', attrId: 'health', xp: 50,
+  recurrence: { type: 'weekly', weekdays: [3] },
+  activeFrom: '2026-12-07', activeTo: '2026-12-31'
+});
+var campItem = store.getToday(at(2026, 12, 7, 10)).main.filter(function (i) { return i.habitId === campWeek.habit.id; })[0];
+eq('区间任务周一不锁（byRange）', [campItem.locked, campItem.byRange], [false, true]);
+eq('区间任务周一可打（建议日是周三）', store.checkin(campWeek.habit.id, at(2026, 12, 7, 10)).ok, true);
+eq('同周再打仍被周期幂等拦住', store.checkin(campWeek.habit.id, at(2026, 12, 9, 10)).reason, 'already');
+eq('下一周可再打一次', store.checkin(campWeek.habit.id, at(2026, 12, 14, 10)).ok, true);
+
+// 建议日落在区间外的死锁：每月 25 号，但区间 12-07~12-20
+var dead = store.addHabit({
+  title: '区间内的月度任务', attrId: 'finance', xp: 20,
+  recurrence: { type: 'monthly', monthDay: 25 },
+  activeFrom: '2026-12-07', activeTo: '2026-12-20'
+});
+eq('建议日在区间之后也能打（不死锁）', store.checkin(dead.habit.id, at(2026, 12, 7, 10)).ok, true);
+eq('区间结束后仍被拦', store.checkin(dead.habit.id, at(2026, 12, 21, 10)).reason, 'inactive');
+
+eq('checkinWindow 无区间时按建议日锁',
+  rules.checkinWindow('2026-12-07', { type: 'weekly', weekdays: [3] }, { recurrence: { type: 'weekly' } }),
+  { openFrom: '2026-12-09', locked: true, byRange: false });
+eq('checkinWindow 有区间时直接放行',
+  rules.checkinWindow('2026-12-07', { type: 'weekly', weekdays: [3] }, { activeFrom: '2026-12-07', activeTo: null }),
+  { openFrom: '2026-12-07', locked: false, byRange: true });
+
+/* ---------------------------------------------------------------- */
+group('14. 玩家资料（名称 / 头像）');
+
+store.reset(at(2026, 12, 7, 10));
+eq('初始名称与空头像', [store.getState().player.name, store.getState().player.avatar], ['张小满', null]);
+eq('改名去首尾空格', store.updatePlayer({ name: '  小明  ' }).player.name, '小明');
+eq('空名称被拒', store.updatePlayer({ name: '   ' }).reason, 'empty-name');
+eq('超长名称截断到 12 字', store.updatePlayer({ name: '一二三四五六七八九十甲乙丙' }).player.name.length, 12);
+
+var tiny = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+eq('dataURL 头像可保存', [store.updatePlayer({ avatar: tiny }).ok, store.getState().player.avatar === tiny], [true, true]);
+eq('非 dataURL 头像被拒', store.updatePlayer({ avatar: 'http://a/b.png' }).reason, 'bad-avatar');
+eq('超大头条被拒', store.updatePlayer({ avatar: 'data:' + new Array(400002).join('A') }).reason, 'avatar-too-large');
+eq('置 null 可清除头像', [store.updatePlayer({ avatar: null }).player.avatar], [null]);
+
+store.updatePlayer({ name: '改名验证', avatar: tiny });
+var exported = JSON.parse(store.exportJson(at(2026, 12, 7, 10)));
+eq('导出里带玩家资料', [exported.data.player.name, exported.data.player.avatar === tiny], ['改名验证', true]);
+
+/* ---------------------------------------------------------------- */
 
 console.log('\n────────────────────────────');
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');
