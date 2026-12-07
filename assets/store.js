@@ -9,6 +9,8 @@
   var seed = (root.RPG && root.RPG.seed) || (typeof require !== 'undefined' ? require('./seed.js') : null);
 
   var STORAGE_KEY = 'reborn.life-rpg.v1';
+  var BACKUP_KEY = STORAGE_KEY + '.backup-before-v2';
+  var DATA_VERSION = 2;          // 等级改 Lv.0 起步 + 任务生效区间，旧数据口径不对，重置
   var memoryRaw = null;          // 无 localStorage 环境（Node / 隐私模式）的兜底
   var S = null;
 
@@ -44,7 +46,11 @@
     if (raw) {
       try {
         var parsed = JSON.parse(raw);
-        if (isUsable(parsed)) { S = parsed; return S; }
+        if (isUsable(parsed) && parsed.version === DATA_VERSION) { S = parsed; return S; }
+        // 旧版本：先留一份原始快照再重建，避免规则升级把用户记录直接抹掉且无从找回
+        if (isUsable(parsed)) {
+          try { if (hasLS()) localStorage.setItem(BACKUP_KEY, raw); } catch (e) { /* 配额满就算了 */ }
+        }
       } catch (e) { /* 坏数据走重建 */ }
     }
     S = seed.createState(now || new Date());
@@ -122,9 +128,14 @@
     var h = findHabit(habitId);
     if (!h) return { ok: false, reason: 'no-habit' };
     if (!h.enabled) return { ok: false, reason: 'disabled' };
+    if (!rules.inActiveRange(h, dayKey)) return { ok: false, reason: 'inactive' };
 
     var pk = periodKeyOf(h, dayKey);
     if (rules.isChecked(S, h.id, pk)) return { ok: false, reason: 'already' };
+
+    // 未到建议日不让打：提前刷分会让「每周三」这类配置失去意义
+    var win = rules.checkinWindow(dayKey, h.recurrence || { type: 'daily' });
+    if (win.locked) return { ok: false, reason: 'locked', openFrom: win.openFrom };
 
     var beforeLevel = rules.levelFromXp(rules.attrTotalXp(S, h.attrId)).level;
     var streak = rules.streakDays(S, dayKey);
@@ -227,6 +238,16 @@
 
   /* ---------- 任务与分类 ---------- */
 
+  // 生效区间：为空表示永久生效；区间反了就判非法
+  function normalizeRange(draft) {
+    var out = { activeFrom: null, activeTo: null };
+    if (!draft) return out;
+    if (rules.isValidDayKey(draft.activeFrom)) out.activeFrom = draft.activeFrom;
+    if (rules.isValidDayKey(draft.activeTo)) out.activeTo = draft.activeTo;
+    if (out.activeFrom && out.activeTo && out.activeFrom > out.activeTo) return null;
+    return out;
+  }
+
   function normalizeRecurrence(rec) {
     var out = { type: 'daily', weekdays: [], monthDay: null, yearMonth: null, yearDay: null };
     if (!rec) return out;
@@ -257,6 +278,8 @@
     if (!attr) return { ok: false, reason: 'bad-attr' };
 
     var order = S.habits.reduce(function (m, h) { return Math.max(m, h.order || 0); }, 0) + 1;
+    var range = normalizeRange(draft);
+    if (!range) return { ok: false, reason: 'bad-range' };
     var h = {
       id: newId('h'),
       attrId: draft.attrId,
@@ -266,6 +289,8 @@
       order: order,
       enabled: true,
       icon: String(draft.icon || '').trim() || '📌',
+      activeFrom: range.activeFrom,
+      activeTo: range.activeTo,
       createdAt: rules.getDayKey(new Date()),
       recurrence: normalizeRecurrence(draft.recurrence)
     };
@@ -291,6 +316,15 @@
     if (patch.categoryId !== undefined) h.categoryId = patch.categoryId || null;
     if (patch.icon !== undefined) h.icon = String(patch.icon || '').trim() || h.icon;
     if (patch.recurrence !== undefined) h.recurrence = normalizeRecurrence(patch.recurrence);
+    if (patch.activeFrom !== undefined || patch.activeTo !== undefined) {
+      var range = normalizeRange({
+        activeFrom: patch.activeFrom !== undefined ? patch.activeFrom : h.activeFrom,
+        activeTo: patch.activeTo !== undefined ? patch.activeTo : h.activeTo
+      });
+      if (!range) return { ok: false, reason: 'bad-range' };
+      h.activeFrom = range.activeFrom;
+      h.activeTo = range.activeTo;
+    }
     save();
     return { ok: true, habit: h };
   }
@@ -459,7 +493,11 @@
     var data = parsed && parsed.data ? parsed.data : parsed;
     if (!isUsable(data)) return { ok: false, reason: 'bad-shape' };
     if (typeof data.version !== 'number') return { ok: false, reason: 'bad-version' };
-    if (data.version !== 1) return { ok: false, reason: 'unsupported-version' };
+    if (data.version !== DATA_VERSION) {
+      // v1 备份照样收：等级由 events 重算，金币总额也在事件里，不会丢账
+      if (data.version === 1) data.version = DATA_VERSION;
+      else return { ok: false, reason: 'unsupported-version' };
+    }
     S = data;
     var saved = save();
     return { ok: true, saved: saved.ok, habits: data.habits.length, events: data.events.length };
@@ -474,9 +512,9 @@
     var problems = [];
     var d = rules.recompute(S, dayKey);
 
-    // 1. 等级公式与截图反算一致：145 XP 应为 Lv2 45/150
+    // 1. 等级公式（Lv.0 起步）：145 XP 应为 Lv1 45/150
     var probe = rules.levelFromXp(145);
-    if (probe.level !== 2 || probe.xpInLevel !== 45 || probe.need !== 150) {
+    if (probe.level !== 1 || probe.xpInLevel !== 45 || probe.need !== 150) {
       problems.push('等级公式异常：145 XP 得到 Lv' + probe.level + ' ' + probe.xpInLevel + '/' + probe.need);
     }
     // 2. 每日任务数 == 主列表长度（无周期任务时）

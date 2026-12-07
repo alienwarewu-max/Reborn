@@ -48,6 +48,12 @@ body {
 }
 .btn-link:hover { background: var(--card-hover); border-color: #35415f; }
 
+/* 右上角时钟 */
+.clock { text-align: right; line-height: 1.25; }
+.clk-time { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.5px; }
+.clk-date { font-size: 11px; color: var(--text-soft); }
+.clk-biz { font-size: 10px; color: var(--gold); }
+
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
 .grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
 
@@ -69,6 +75,10 @@ body {
 .row .name { flex: 1; min-width: 0; }
 .row .meta { color: var(--text-soft); font-size: 12px; }
 .row.done .name { color: var(--text-soft); text-decoration: line-through; }
+.row.locked { opacity: 0.42; }
+.row.locked .name { color: var(--text-soft); }
+.row.locked button { cursor: not-allowed; }
+.row.locked button:hover { background: var(--bg-soft); border-color: var(--line); }
 .row .xp { color: var(--gold); font-variant-numeric: tabular-nums; font-size: 13px; }
 .tag {
   display: inline-block; padding: 1px 7px; margin-left: 6px;

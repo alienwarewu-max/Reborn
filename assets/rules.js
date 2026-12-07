@@ -7,8 +7,8 @@
 
   var DAY_START_HOUR = 4;        // 一天从 04:00 起算（23:30 睡觉类任务需要）
   var FOLD_GAP_DAYS = 15;        // 距建议日超过 15 天 → 折叠
-  var LEVEL_BASE = 100;          // Lv1 → Lv2 需要 100
-  var LEVEL_STEP = 50;           // 之后每级 +50
+  var LEVEL_BASE = 100;          // Lv.0 → Lv.1 需要 100
+  var LEVEL_STEP = 50;           // 之后每级 +50（Lv.1→2 需 150、Lv.2→3 需 200）
   var BONUS_STEP = 5;            // 加成结果取整到 5 的倍数
   var WEEKDAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -122,6 +122,54 @@
     return [];
   }
 
+  /* ---------- 生效区间与打卡窗口 ---------- */
+
+  function isValidDayKey(k) { return typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k); }
+
+  // 任务可能只在某个日期区间内生效（如「寒假背单词 1-15 ~ 2-20」），区间外完全不出现
+  function inActiveRange(habit, dayKey) {
+    var from = habit && habit.activeFrom, to = habit && habit.activeTo;
+    if (from && dayKey < from) return false;
+    if (to && dayKey > to) return false;
+    return true;
+  }
+
+  // 本周期内的建议日（不跨周期）：weekly=本周、monthly=本月、yearly=本年度
+  function periodSuggestedDays(dayKey, rec) {
+    var type = recurrenceType(rec);
+    var base = dayKeyToDate(dayKey);
+    if (type === 'weekly') {
+      var wds = (rec.weekdays || []).slice().sort(function (a, b) { return a - b; });
+      if (!wds.length) return [];
+      var isoDay = base.getDay() === 0 ? 7 : base.getDay();
+      var monday = new Date(base.getTime());
+      monday.setDate(monday.getDate() - (isoDay - 1));
+      return wds.map(function (wd) {
+        var d = new Date(monday.getTime());
+        d.setDate(d.getDate() + (wd - 1));
+        return dateToDayKey(d);
+      });
+    }
+    if (type === 'monthly') {
+      if (!rec.monthDay) return [];
+      return [clampToMonth(base.getFullYear(), base.getMonth(), rec.monthDay)];
+    }
+    if (type === 'yearly') {
+      if (!rec.yearMonth || !rec.yearDay) return [];
+      return [clampToMonth(base.getFullYear(), rec.yearMonth - 1, rec.yearDay)];
+    }
+    return [];
+  }
+
+  // 打卡窗口：建议日之前锁住（淡显、不可打）；建议日当天起到本周期结束可打（错过了还能补）
+  function checkinWindow(dayKey, rec) {
+    if (recurrenceType(rec) === 'daily') return { openFrom: dayKey, locked: false };
+    var days = periodSuggestedDays(dayKey, rec);
+    if (!days.length) return { openFrom: null, locked: false };   // 未指定日期 = 本周期任意一天
+    var openFrom = days.slice().sort()[0];
+    return { openFrom: openFrom, locked: dayKey < openFrom };
+  }
+
   function recurrenceLabel(rec) {
     var type = recurrenceType(rec);
     if (type === 'weekly') {
@@ -138,10 +186,12 @@
 
   /* ---------- 等级与 XP ---------- */
 
-  function levelNeed(level) { return LEVEL_BASE + LEVEL_STEP * (level - 1); }
+  /* 六大属性从 Lv.0 起步：0–99 XP = Lv.0（100 满），100–249 = Lv.1（150 满）…
+   * 即原曲线整体后移一级，need(n) = 100 + 50n */
+  function levelNeed(level) { return LEVEL_BASE + LEVEL_STEP * level; }
 
   function levelFromXp(totalXp) {
-    var xp = Math.max(0, totalXp || 0), level = 1, guard = 0;
+    var xp = Math.max(0, totalXp || 0), level = 0, guard = 0;
     while (guard++ < 5000) {
       var need = levelNeed(level);
       if (xp < need) break;
@@ -237,7 +287,8 @@
       if (e.type === 'redeem') coinsFromRedeem += e.coins || 0;
     });
 
-    var top = attributes.reduce(function (m, a) { return a.level > m ? a.level : m; }, 1);
+    // 总等级 = 六属性等级之和（初始全 Lv.0 → 总等级 0）
+    var totalLevel = attributes.reduce(function (s, a) { return s + a.level; }, 0);
     return {
       attributes: attributes,
       totalXp: totalXp,
@@ -245,7 +296,7 @@
       coins: coinsFromCheckin + coinsFromLevel - coinsFromRedeem,
       activeDays: Object.keys(days).length,
       checkedCount: Object.keys(map).length,
-      level: top
+      level: totalLevel
     };
   }
 
@@ -257,28 +308,39 @@
 
     (state.habits || []).forEach(function (h) {
       if (!h.enabled) return;
+      if (!inActiveRange(h, dayKey)) return;              // 生效区间外：完全不出现
       var rec = h.recurrence || { type: 'daily' };
       var pk = getPeriodKey(dayKey, rec);
       var done = !!checked[h.id + '|' + pk];
+      var win = checkinWindow(dayKey, rec);
       var item = {
         habitId: h.id, habit: h, periodKey: pk, done: done,
         isPeriodic: recurrenceType(rec) !== 'daily',
+        locked: win.locked && !done, openFrom: win.openFrom,
         suggestedOn: null, isSuggestedToday: false
       };
 
       if (recurrenceType(rec) === 'daily' || done) { main.push(item); return; }
 
-      var upcoming = suggestedDays(dayKey, rec).filter(function (k) { return daysBetween(dayKey, k) >= 0; });
-      if (!upcoming.length) { main.push(item); return; }   // 无建议日，或本周期建议日已过 → 留在主列表
+      var days = periodSuggestedDays(dayKey, rec);
+      if (days.length) {
+        item.suggestedOn = days[0];
+        item.isSuggestedToday = days.indexOf(dayKey) >= 0;
+      }
 
-      item.suggestedOn = upcoming[0];
-      item.isSuggestedToday = daysBetween(dayKey, upcoming[0]) === 0;
-      if (daysBetween(dayKey, upcoming[0]) > FOLD_GAP_DAYS) folded.push(item);
-      else main.push(item);
+      if (item.locked) {
+        // 未到建议日：太远的先收进折叠区，临近的留主列表（淡显不可打）
+        var gap = days.length ? daysBetween(dayKey, days[0]) : 0;
+        if (gap > FOLD_GAP_DAYS) folded.push(item); else main.push(item);
+        return;
+      }
+      // 已到建议日（含已过未做的欠账）：一律留主列表，允许补打
+      main.push(item);
     });
 
     main.sort(function (a, b) {
       if (a.isSuggestedToday !== b.isSuggestedToday) return a.isSuggestedToday ? -1 : 1;
+      if (a.locked !== b.locked) return a.locked ? 1 : -1;
       return (a.habit.order || 0) - (b.habit.order || 0);
     });
     folded.sort(function (a, b) {
@@ -290,7 +352,8 @@
       main: main,
       folded: folded,
       doneCount: main.filter(function (i) { return i.done; }).length + folded.filter(function (i) { return i.done; }).length,
-      total: main.length
+      // 分母只算此刻真的能打的（锁定的没到日子，计进去会让完成率永远到不了 100%）
+      total: main.filter(function (i) { return !i.locked; }).length
     };
   }
 
@@ -307,7 +370,12 @@
       if (!h.enabled) return;                                  // 停用任务整体剔除
       if (ids.length && ids.indexOf(h.id) < 0) return;          // 未纳入快照
       var rec = h.recurrence || { type: 'daily' };
-      enumeratePeriods(sp.startDay, sp.endDay, rec).forEach(function (pk) {
+      // 冲刺区间与任务生效区间取交集，区间外的不计入分母
+      var from = sp.startDay, to = sp.endDay;
+      if (h.activeFrom && h.activeFrom > from) from = h.activeFrom;
+      if (h.activeTo && h.activeTo < to) to = h.activeTo;
+      if (from > to) return;
+      enumeratePeriods(from, to, rec).forEach(function (pk) {
         total++;
         if (checked[h.id + '|' + pk]) done++;
       });
@@ -338,6 +406,10 @@
     getPeriodKey: getPeriodKey,
     enumeratePeriods: enumeratePeriods,
     suggestedDays: suggestedDays,
+    periodSuggestedDays: periodSuggestedDays,
+    checkinWindow: checkinWindow,
+    inActiveRange: inActiveRange,
+    isValidDayKey: isValidDayKey,
     recurrenceLabel: recurrenceLabel,
     levelNeed: levelNeed,
     levelFromXp: levelFromXp,

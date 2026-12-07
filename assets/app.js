@@ -60,18 +60,26 @@
 
     $('taskList').innerHTML = today.main.map(function (i) {
       var h = i.habit;
-      var tag = i.isPeriodic ? '<span class="tag' + (i.isSuggestedToday ? ' warn' : '') + '">' +
-        esc(R.recurrenceLabel(h.recurrence)) + (i.isSuggestedToday ? ' · 建议日' : '') + '</span>' : '';
+      var label = R.recurrenceLabel(h.recurrence);
+      var tag = '';
+      if (i.isPeriodic) {
+        if (i.locked) tag = '<span class="tag">' + esc(label) + ' · 建议日 ' + esc((i.openFrom || '').slice(5)) + '</span>';
+        else if (i.isSuggestedToday) tag = '<span class="tag warn">' + esc(label) + ' · 今天</span>';
+        else tag = '<span class="tag">' + esc(label) + '</span>';
+      }
       var doneTag = i.done ? '<span class="tag">已完成</span>' : '';
+      var btn;
+      if (i.done) btn = '<button data-act="uncheck" data-id="' + h.id + '">撤销</button>';
+      else if (i.locked) btn = '<button disabled title="建议日 ' + esc(i.openFrom || '') + ' 起才能打卡">未到建议日</button>';
+      else btn = '<button data-act="checkin" data-id="' + h.id + '">打卡</button>';
       return '' +
-        '<div class="row' + (i.done ? ' done' : '') + '" data-habit="' + h.id + '">' +
+        '<div class="row' + (i.done ? ' done' : '') + (i.locked ? ' locked' : '') + '" data-habit="' + h.id + '">' +
           '<span>' + (h.icon || '📌') + '</span>' +
           '<div class="name">' + esc(h.title) + tag + doneTag +
-            '<div class="meta">' + esc(attrName(h.attrId)) + ' · ' + esc(R.recurrenceLabel(h.recurrence)) + '</div>' +
+            '<div class="meta">' + esc(attrName(h.attrId)) + ' · ' + esc(label) + '</div>' +
           '</div>' +
           '<span class="xp">' + (i.done ? '已入账' : '+' + h.xp + ' XP') + '</span>' +
-          '<button data-act="' + (i.done ? 'uncheck' : 'checkin') + '" data-id="' + h.id + '">' +
-            (i.done ? '撤销' : '打卡') + '</button>' +
+          btn +
         '</div>';
     }).join('');
 
@@ -79,12 +87,12 @@
       $('foldedWrap').style.display = 'block';
       $('foldedHead').textContent = '其他周期任务 (' + today.folded.length + ')';
       $('foldedList').innerHTML = today.folded.map(function (i) {
-        return '<div class="row">' +
+        return '<div class="row locked">' +
           '<div class="name">' + esc(i.habit.title) +
             '<div class="meta">' + esc(R.recurrenceLabel(i.habit.recurrence)) +
             ' · 建议 ' + esc(i.suggestedOn || '-') + '</div></div>' +
           '<span class="xp">+' + i.habit.xp + ' XP</span>' +
-          '<button data-act="checkin" data-id="' + i.habit.id + '">打卡</button>' +
+          '<button disabled title="建议日 ' + esc(i.openFrom || '') + ' 起才能打卡">未到建议日</button>' +
         '</div>';
       }).join('');
     } else {
@@ -99,13 +107,23 @@
 
   /* ---------- 交互 ---------- */
 
+  var REASON_TEXT = {
+    'locked': '还没到建议日，不能提前打卡',
+    'inactive': '任务当前不在生效区间内',
+    'already': '这个周期已经打过卡了',
+    'disabled': '任务已停用',
+    'no-habit': '任务不存在',
+    'not-checked': '还没有打卡记录',
+    'expired': '只能撤销当天的打卡'
+  };
+
   document.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('button[data-act]') : null;
     if (btn) {
       var id = btn.getAttribute('data-id');
       var act = btn.getAttribute('data-act');
       var res = act === 'checkin' ? store.checkin(id) : store.uncheck(id);
-      if (!res.ok) log('操作失败：' + res.reason, 'bad');
+      if (!res.ok) log('操作失败：' + (REASON_TEXT[res.reason] || res.reason), 'bad');
       else if (act === 'checkin') {
         var msg = '打卡成功 +' + res.xp + ' XP' + (res.coins ? '、+' + res.coins + ' 金币' : '');
         if (res.levelUps.length) msg += ' ｜ LEVEL UP！' + res.levelUps.map(function (l) { return 'Lv.' + l.level + ' +' + l.coins + '币'; }).join('，');
@@ -176,6 +194,29 @@
     if (e.key === store.STORAGE_KEY) window.location.reload();
   });
 
+  /* ---------- 右上角时钟 ---------- */
+
+  var WEEK_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  var lastDayKey = null;
+
+  function tickClock() {
+    var d = new Date();
+    var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    $('clkTime').textContent = p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+
+    var bizKey = R.getDayKey(d);
+    var calKey = d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
+    var text = bizKey + ' ' + WEEK_CN[d.getDay()];
+    if (bizKey !== calKey) text += ' · 业务日';
+    $('clkDate').textContent = text;
+
+    // 跨过 04:00 自动换天：日期一变就重算列表，不用手动刷新
+    if (lastDayKey && lastDayKey !== bizKey) render();
+    lastDayKey = bizKey;
+  }
+
   window.RPG.app = { render: render };
   render();
+  tickClock();
+  setInterval(tickClock, 1000);
 })();

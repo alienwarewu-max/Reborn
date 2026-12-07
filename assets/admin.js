@@ -22,6 +22,9 @@
     'no-habit': '任务不存在',
     'no-category': '分类不存在',
     'no-attr': '属性不存在',
+    'bad-range': '生效区间不合法：起始日不能晚于截止日',
+    'inactive': '任务当前不在生效区间内',
+    'locked': '还没到建议日，现在不能打卡',
     'edge': '已经到边界了'
   };
   function reasonText(code) { return REASON[code] || code; }
@@ -89,6 +92,32 @@
     return rec;
   }
 
+  /* 生效区间：空 = 永久；只填一端 = 单边 */
+  function readRange() {
+    return {
+      activeFrom: $('fFrom').value || null,
+      activeTo: $('fTo').value || null
+    };
+  }
+
+  function syncRangeHint() {
+    var r = readRange();
+    var box = $('rangeHint');
+    if (!r.activeFrom && !r.activeTo) {
+      box.textContent = '留空 = 长期有效；只填一端 = 单边生效；区间外任务不出现在今日列表。';
+      box.classList.remove('bad');
+      return;
+    }
+    if (r.activeFrom && r.activeTo && r.activeFrom > r.activeTo) {
+      box.textContent = '起始日晚于截止日，保存会被拒绝。';
+      box.classList.add('bad');
+      return;
+    }
+    box.classList.remove('bad');
+    box.textContent = '仅在 ' + (r.activeFrom || '不限') + ' ~ ' + (r.activeTo || '不限') +
+      ' 之间出现在今日列表（如「寒假背单词」1-15 ~ 2-20）。';
+  }
+
   function syncRecurUI() {
     var type = $('fType').value;
     $('recWeekly').hidden = type !== 'weekly';
@@ -122,10 +151,13 @@
     $('fMonthDay').value = 1;
     $('fYearMonth').value = 1;
     $('fYearDay').value = 1;
+    $('fFrom').value = '';
+    $('fTo').value = '';
     setWeekdays([]);
     fillAttrSelect($('fAttr'));
     syncCatOptions('');
     syncRecurUI();
+    syncRangeHint();
     Array.prototype.forEach.call(document.querySelectorAll('.titem.editing'), function (el) {
       el.classList.remove('editing');
     });
@@ -153,7 +185,10 @@
     $('fMonthDay').value = rec.monthDay || 1;
     $('fYearMonth').value = rec.yearMonth || 1;
     $('fYearDay').value = rec.yearDay || 1;
+    $('fFrom').value = h.activeFrom || '';
+    $('fTo').value = h.activeTo || '';
     syncRecurUI();
+    syncRangeHint();
 
     Array.prototype.forEach.call(document.querySelectorAll('.titem'), function (el) {
       el.classList.toggle('editing', el.getAttribute('data-habit') === id);
@@ -171,7 +206,9 @@
       attrId: $('fAttr').value,
       categoryId: $('fCat').value || null,
       icon: $('fIcon').value.trim(),
-      recurrence: readRecurrence()
+      recurrence: readRecurrence(),
+      activeFrom: $('fFrom').value || null,
+      activeTo: $('fTo').value || null
     };
     var wasEditing = !!editingId;
     var res = wasEditing ? store.updateHabit(editingId, draft) : store.addHabit(draft);
@@ -194,6 +231,15 @@
   $('fMonthDay').addEventListener('change', function () { syncRecurUI(); });
   $('fYearMonth').addEventListener('change', function () { syncRecurUI(); });
   $('fYearDay').addEventListener('change', function () { syncRecurUI(); });
+  $('fFrom').addEventListener('change', syncRangeHint);
+  $('fTo').addEventListener('change', syncRangeHint);
+  $('fFrom').addEventListener('input', syncRangeHint);
+  $('fTo').addEventListener('input', syncRangeHint);
+  $('btnClearRange').addEventListener('click', function () {
+    $('fFrom').value = '';
+    $('fTo').value = '';
+    syncRangeHint();
+  });
 
   Array.prototype.forEach.call($('weekdayChips').children, function (b) {
     b.addEventListener('click', function () {
@@ -206,6 +252,11 @@
 
   function renderTaskList() {
     var st = store.getState();
+    var today = store.getToday();
+    var lockedIds = {};
+    today.main.concat(today.folded).forEach(function (i) { if (i.locked) lockedIds[i.habitId] = 1; });
+    var activeIds = {};
+    today.main.concat(today.folded).forEach(function (i) { activeIds[i.habitId] = 1; });
     var list = st.habits.slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     var on = list.filter(function (h) { return h.enabled; }).length;
     $('taskCount').textContent = list.length + ' 个 · 启用 ' + on;
@@ -219,12 +270,16 @@
       var attr = st.attributes.filter(function (a) { return a.id === h.attrId; })[0] || {};
       var cat = st.categories.filter(function (c) { return c.id === h.categoryId; })[0];
       var used = st.events.some(function (e) { return e.habitId === h.id; });
+      var rangeTag = (h.activeFrom || h.activeTo)
+        ? '<span class="tag warn">' + esc((h.activeFrom || '不限') + '~' + (h.activeTo || '不限')) + '</span>' : '';
+      var stateTag = !h.enabled ? '<span class="tag">已停用</span>'
+        : (lockedIds[h.id] ? '<span class="tag">未到建议日</span>'
+          : (activeIds[h.id] ? '' : '<span class="tag">当前不在区间</span>'));
       return '' +
         '<div class="titem' + (h.enabled ? '' : ' off') + '" data-habit="' + h.id + '">' +
           '<span class="tic">' + esc(h.icon || '📌') + '</span>' +
           '<div class="tmain">' +
-            '<div class="tn">' + esc(h.title) +
-              (h.enabled ? '' : '<span class="tag">已停用</span>') + '</div>' +
+            '<div class="tn">' + esc(h.title) + rangeTag + stateTag + '</div>' +
             '<div class="tm">' +
               esc((attr.icon || '') + ' ' + (attr.name || h.attrId)) + ' · ' +
               esc(cat ? cat.name : '未分类') + ' · ' +

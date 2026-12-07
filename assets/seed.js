@@ -45,7 +45,7 @@
     ];
 
     return {
-      version: 1,
+      version: 2,
       player: { name: '张小满', createdAt: stamp },
       settings: {
         streakBonus: true,

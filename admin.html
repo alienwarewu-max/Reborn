@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>人生 RPG · 后台管理</title>
-<link rel="stylesheet" href="assets/styles.css?v=20261207b">
-<link rel="stylesheet" href="assets/admin.css?v=20261207b">
+<link rel="stylesheet" href="assets/styles.css?v=20261207c">
+<link rel="stylesheet" href="assets/admin.css?v=20261207c">
 </head>
 <body>
 <div class="wrap">
@@ -43,7 +43,7 @@
           </label>
           <label class="field xp">
             <span>XP</span>
-            <input id="fXp" type="number" min="1" max="9999" step="5" value="50">
+            <input id="fXp" type="number" min="1" max="9999" step="1" value="50">
           </label>
           <label class="field ic">
             <span>图标</span>
@@ -98,6 +98,19 @@
         </div>
 
         <div class="hint" id="recHint"></div>
+
+        <div class="frow range-row">
+          <label class="field grow">
+            <span>生效起始日（可空）</span>
+            <input id="fFrom" type="date">
+          </label>
+          <label class="field grow">
+            <span>生效截止日（可空）</span>
+            <input id="fTo" type="date">
+          </label>
+          <button type="button" id="btnClearRange">清空区间</button>
+        </div>
+        <div class="hint" id="rangeHint">留空 = 长期有效；只填一端 = 单边生效；区间外任务不出现在今日列表。</div>
 
         <div class="actions">
           <button class="primary" type="submit" id="btnSave">保存任务</button>
@@ -156,9 +169,9 @@
 
 <input type="file" id="fileInput" accept="application/json,.json" hidden>
 
-<script src="assets/rules.js?v=20261207b"></script>
-<script src="assets/seed.js?v=20261207b"></script>
-<script src="assets/store.js?v=20261207b"></script>
-<script src="assets/admin.js?v=20261207b"></script>
+<script src="assets/rules.js?v=20261207c"></script>
+<script src="assets/seed.js?v=20261207c"></script>
+<script src="assets/store.js?v=20261207c"></script>
+<script src="assets/admin.js?v=20261207c"></script>
 </body>
 </html>

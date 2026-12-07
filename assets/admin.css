@@ -67,6 +67,11 @@ select { cursor: pointer; }
 .wchips button.on { background: #1d4ed8; border-color: #2563eb; color: #fff; }
 
 .hint { color: var(--text-soft); font-size: 12px; line-height: 1.7; margin: 2px 0 4px; }
+.hint.bad { color: var(--bad); }
+.range-row { align-items: flex-end; }
+.range-row > button { height: 36px; }
+input[type="date"] { color-scheme: dark; }
+input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.65); cursor: pointer; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 .actions button[hidden] { display: none; }
 

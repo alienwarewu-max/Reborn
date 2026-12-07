@@ -33,21 +33,22 @@ eq('23:59 归当天', rules.getDayKey(at(2026, 12, 7, 23, 59)), '2026-12-07');
 eq('跨天天数 12-07→12-31', rules.daysBetween('2026-12-07', '2026-12-31'), 24);
 
 /* ---------------------------------------------------------------- */
-group('2. 等级公式（用截图 145 XP = Lv2 45/150 反算）');
+group('2. 等级公式（Lv.0 起步：0–99 = Lv.0，100–249 = Lv.1）');
 
 var l0 = rules.levelFromXp(0);
-eq('0 XP → Lv1 0/100', [l0.level, l0.xpInLevel, l0.need], [1, 0, 100]);
+eq('0 XP → Lv0 0/100', [l0.level, l0.xpInLevel, l0.need], [0, 0, 100]);
 
 var l1 = rules.levelFromXp(100);
-eq('100 XP → Lv2 0/150', [l1.level, l1.xpInLevel, l1.need], [2, 0, 150]);
+eq('100 XP → Lv1 0/150', [l1.level, l1.xpInLevel, l1.need], [1, 0, 150]);
 
 var l145 = rules.levelFromXp(145);
-eq('145 XP → Lv2 45/150（与截图一致）', [l145.level, l145.xpInLevel, l145.need], [2, 45, 150]);
+eq('145 XP → Lv1 45/150（截图那档整体下移一级）', [l145.level, l145.xpInLevel, l145.need], [1, 45, 150]);
 
 var l600 = rules.levelFromXp(600);
-eq('600 XP → Lv4 150/250', [l600.level, l600.xpInLevel, l600.need], [4, 150, 250]);
+eq('600 XP → Lv3 150/250', [l600.level, l600.xpInLevel, l600.need], [3, 150, 250]);
 
-eq('升级币 Lv2=70 / Lv3=80（与截图一致）', [rules.levelUpCoins(2), rules.levelUpCoins(3)], [70, 80]);
+eq('升级币 Lv1=60 / Lv2=70（Lv3=80 与截图一致）',
+  [rules.levelUpCoins(1), rules.levelUpCoins(2), rules.levelUpCoins(3)], [60, 70, 80]);
 
 /* ---------------------------------------------------------------- */
 group('3. 周期键与 ISO 周');
@@ -99,9 +100,15 @@ state.habits = [
 ];
 
 var today = rules.getTodayList(state, dayKey);
-eq('主列表 3 条（按 order 排序）', today.main.map(function (i) { return i.habitId; }), ['x-daily', 'x-weekly', 'x-month1']);
-eq('折叠区 2 条', today.folded.map(function (i) { return i.habitId; }), ['x-month25', 'x-year']);
-eq('分母 = 主列表长度 3', today.total, 3);
+// 12-07 是周一：周任务建议日周三 → 锁定；每月 1 号已过 → 可补做；年度 3-15 已过 → 可补做且不折叠
+eq('主列表 4 条（锁定项排在可打项之后）', today.main.map(function (i) { return i.habitId; }),
+  ['x-daily', 'x-month1', 'x-year', 'x-weekly']);
+eq('折叠区 1 条（每月 25 号还没到且超 15 天）', today.folded.map(function (i) { return i.habitId; }), ['x-month25']);
+eq('分母只算此刻能打的 3 项', today.total, 3);
+eq('周任务周一锁定', today.main.filter(function (i) { return i.habitId === 'x-weekly'; })[0].locked, true);
+eq('锁定项给出解锁日 12-09', today.main.filter(function (i) { return i.habitId === 'x-weekly'; })[0].openFrom, '2026-12-09');
+eq('已过建议日的年度任务可补做（不锁）', today.main.filter(function (i) { return i.habitId === 'x-year'; })[0].locked, false);
+eq('折叠区任务同样锁定', today.folded[0].locked, true);
 eq('建议日当天置顶（12-07 无匹配，故按 order）', today.main[0].habitId, 'x-daily');
 eq('已过建议日不折叠（账单整理）', today.main.some(function (i) { return i.habitId === 'x-month1'; }), true);
 eq('停用任务不出现', today.main.concat(today.folded).some(function (i) { return i.habitId === 'x-off'; }), false);
@@ -109,6 +116,7 @@ eq('停用任务不出现', today.main.concat(today.folded).some(function (i) { 
 var wedState = JSON.parse(JSON.stringify(state));
 var wedToday = rules.getTodayList(wedState, '2026-12-09');
 eq('周三当天「每周复盘」变建议日并置顶', [wedToday.main[0].habitId, wedToday.main[0].isSuggestedToday], ['x-weekly', true]);
+eq('周三解锁可打', wedToday.main[0].locked, false);
 
 /* ---------------------------------------------------------------- */
 group('6. 冲刺分母（6 每日 + 1 每周，12-07 ~ 12-31 应为 154）');
@@ -151,24 +159,24 @@ eq('同日重复打卡被拦', store.checkin('h-sport', at(2026, 12, 7, 11)).rea
 
 var d2 = store.checkin('h-sport', at(2026, 12, 8, 10));
 eq('次日打卡累计 100 XP 触发升级', [d2.xp, d2.levelUps.length], [50, 1]);
-eq('升级奖励 Lv2 = 70 币', d2.levelUps[0].coins, 70);
+eq('升级奖励 Lv1 = 60 币', d2.levelUps[0].coins, 60);
 
 var coinsAfterLevel = store.getDerived(at(2026, 12, 8, 10)).coins;
-eq('金币 = 5 + 5 + 70 = 80', coinsAfterLevel, 80);
+eq('金币 = 5 + 5 + 60 = 70', coinsAfterLevel, 70);
 
 var lv = store.getDerived(at(2026, 12, 8, 10)).attributes.find(function (a) { return a.id === 'health'; });
-eq('健康 Lv2 0/150', [lv.level, lv.xpInLevel, lv.need], [2, 0, 150]);
+eq('健康 Lv1 0/150', [lv.level, lv.xpInLevel, lv.need], [1, 0, 150]);
 
 var un = store.uncheck('h-sport', at(2026, 12, 8, 10));
 eq('撤销成功', un.ok, true);
 var afterUn = store.getDerived(at(2026, 12, 8, 10));
 var healthAfterUn = afterUn.attributes.find(function (a) { return a.id === 'health'; });
-eq('撤销后等级回到 Lv1', healthAfterUn.level, 1);
-eq('撤销后升级币不回收，金币仍 75', afterUn.coins, 75);
+eq('撤销后等级回到 Lv0', healthAfterUn.level, 0);
+eq('撤销后升级币不回收，金币仍 65', afterUn.coins, 65);
 
 var re = store.checkin('h-sport', at(2026, 12, 8, 10));
 eq('重复升级不再发币（防刷）', re.levelUps.length, 0);
-eq('金币回到 80', store.getDerived(at(2026, 12, 8, 10)).coins, 80);
+eq('金币回到 70', store.getDerived(at(2026, 12, 8, 10)).coins, 70);
 
 eq('前一天不能撤销', store.uncheck('h-sport', at(2026, 12, 9, 10)).reason, 'not-checked');
 
@@ -188,7 +196,7 @@ eq('30 XP ×1.1 向上取整到 5 → 35（不是 30）', bonusTest, 35);
 eq('关闭连击加成后无加成', rules.applyBonus(50, rules.bonusFactor(10, false)), 50);
 
 /* ---------------------------------------------------------------- */
-group('9. 周期任务幂等（周任务整周只能打一次）');
+group('9. 周期任务幂等（周任务整周只能打一次）+ 未到建议日锁定');
 
 store.reset(at(2026, 12, 7, 10));
 var addWeek = store.addHabit({
@@ -196,11 +204,31 @@ var addWeek = store.addHabit({
   recurrence: { type: 'weekly', weekdays: [3] }
 });
 eq('新建每周任务', addWeek.ok, true);
-var wk = store.checkin(addWeek.habit.id, at(2026, 12, 7, 10));
-eq('周一即可打卡（整周期可见）', wk.ok, true);
-eq('同周再打被拦', store.checkin(addWeek.habit.id, at(2026, 12, 10, 10)).reason, 'already');
-eq('下一周可再打', store.checkin(addWeek.habit.id, at(2026, 12, 14, 10)).ok, true);
+var wkLock = store.checkin(addWeek.habit.id, at(2026, 12, 7, 10));
+eq('周一（建议日前）不能打', [wkLock.ok, wkLock.reason], [false, 'locked']);
+eq('锁定结果带上解锁日', wkLock.openFrom, '2026-12-09');
+eq('周二仍锁定', store.checkin(addWeek.habit.id, at(2026, 12, 8, 10)).reason, 'locked');
+var wk = store.checkin(addWeek.habit.id, at(2026, 12, 9, 10));
+eq('周三建议日可打', wk.ok, true);
+eq('周四同周期已打过被拦', store.checkin(addWeek.habit.id, at(2026, 12, 10, 10)).reason, 'already');
+eq('下周一又变锁定', store.checkin(addWeek.habit.id, at(2026, 12, 14, 10)).reason, 'locked');
+eq('下一周周三可再打', store.checkin(addWeek.habit.id, at(2026, 12, 16, 10)).ok, true);
 eq('周期标签正确', rules.recurrenceLabel(addWeek.habit.recurrence), '每周·周三');
+
+// 建议日已过但本周期未做：允许补打（欠账不藏）
+var addMon = store.addHabit({
+  title: '周一复盘', attrId: 'study', xp: 30,
+  recurrence: { type: 'weekly', weekdays: [1] }
+});
+eq('周三补打本周一任务可打（已过但同周期）',
+  store.checkin(addMon.habit.id, at(2026, 12, 9, 10)).ok, true);
+
+// 每月任务：1 号已过可补，25 号还没到要锁
+var addM25 = store.addHabit({ title: '体检报告', attrId: 'health', xp: 40, recurrence: { type: 'monthly', monthDay: 25 } });
+eq('每月 25 号在 12-07 锁定', store.checkin(addM25.habit.id, at(2026, 12, 7, 10)).reason, 'locked');
+eq('每月 25 号在 12-25 可打', store.checkin(addM25.habit.id, at(2026, 12, 25, 10)).ok, true);
+var addM1 = store.addHabit({ title: '账单整理', attrId: 'finance', xp: 20, recurrence: { type: 'monthly', monthDay: 1 } });
+eq('每月 1 号在 12-17 可补打', store.checkin(addM1.habit.id, at(2026, 12, 17, 10)).ok, true);
 
 /* ---------------------------------------------------------------- */
 group('10. 心愿兑换与导出导入');
@@ -229,6 +257,37 @@ group('11. 自检与坏存储自愈');
 var sc = store.selfCheck(at(2026, 12, 7, 12));
 eq('自检通过', sc.ok, true);
 eq('自检无问题项', sc.problems, []);
+
+/* ---------------------------------------------------------------- */
+group('12. 任务生效区间（区间外不出现、不可打）');
+
+store.reset(at(2026, 12, 7, 10));
+var far = store.addHabit({
+  title: '寒假背单词', attrId: 'study', xp: 30,
+  recurrence: { type: 'daily' }, activeFrom: '2027-01-15', activeTo: '2027-02-20'
+});
+eq('区间任务新建成功', far.ok, true);
+eq('起始日之前不进今日列表',
+  store.getToday().main.concat(store.getToday().folded).some(function (i) { return i.habitId === far.habit.id; }), false);
+eq('起始日之前打卡被拦', store.checkin(far.habit.id, at(2026, 12, 7, 10)).reason, 'inactive');
+eq('起始日前一天仍拦住', store.checkin(far.habit.id, at(2027, 1, 14, 10)).reason, 'inactive');
+eq('起始日当天可打', store.checkin(far.habit.id, at(2027, 1, 15, 10)).ok, true);
+eq('截止日当天仍可打', store.checkin(far.habit.id, at(2027, 2, 20, 10)).ok, true);
+eq('截止日之后被拦', store.checkin(far.habit.id, at(2027, 2, 21, 10)).reason, 'inactive');
+
+var past = store.addHabit({ title: '已结束的活动', attrId: 'social', xp: 10, activeTo: '2026-12-06' });
+eq('截止日已过的任务不进列表',
+  store.getToday().main.concat(store.getToday().folded).some(function (i) { return i.habitId === past.habit.id; }), false);
+
+eq('区间反了被拒',
+  store.addHabit({ title: 'x', xp: 10, attrId: 'health', activeFrom: '2027-03-01', activeTo: '2027-01-01' }).reason, 'bad-range');
+eq('编辑成非法区间被拒', store.updateHabit(far.habit.id, { activeTo: '2027-01-01' }).reason, 'bad-range');
+eq('清空区间恢复长期有效', store.updateHabit(past.habit.id, { activeTo: null }).ok, true);
+
+store.reset(at(2026, 12, 7, 10));
+var c2 = store.addHabit({ title: '限定冲刺', attrId: 'health', xp: 10, recurrence: { type: 'daily' }, activeTo: '2026-12-20' });
+store.setSprint({ enabled: true, title: 't', startDay: '2026-12-07', endDay: '2026-12-31', habitIds: [c2.habit.id] });
+eq('冲刺分母按生效区间截断为 14 次', store.getSprint().total, 14);
 
 /* ---------------------------------------------------------------- */
 
