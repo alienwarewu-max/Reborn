@@ -65,7 +65,7 @@
       var doneTag = i.done ? '<span class="tag">已完成</span>' : '';
       return '' +
         '<div class="row' + (i.done ? ' done' : '') + '" data-habit="' + h.id + '">' +
-          '<span>' + h.icon + '</span>' +
+          '<span>' + (h.icon || '📌') + '</span>' +
           '<div class="name">' + esc(h.title) + tag + doneTag +
             '<div class="meta">' + esc(attrName(h.attrId)) + ' · ' + esc(R.recurrenceLabel(h.recurrence)) + '</div>' +
           '</div>' +
@@ -169,6 +169,11 @@
     };
     reader.readAsText(f);
     e.target.value = '';
+  });
+
+  // 后台页（admin.html）改了任务/分类 → 本页重载，避免两边各显示一份旧状态
+  window.addEventListener('storage', function (e) {
+    if (e.key === store.STORAGE_KEY) window.location.reload();
   });
 
   window.RPG.app = { render: render };

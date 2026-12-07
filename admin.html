@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>人生 RPG · 后台管理</title>
+<link rel="stylesheet" href="assets/styles.css?v=20261207b">
+<link rel="stylesheet" href="assets/admin.css?v=20261207b">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div>
+      <h1 class="title">后台管理</h1>
+      <p class="sub">建任务、改分类、调属性 · 与打卡页共用同一份本地数据</p>
+    </div>
+    <div class="top-right">
+      <span class="badge" id="dataBadge">—</span>
+      <a class="btn-link" href="index.html">← 返回打卡页</a>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab on" data-tab="task">任务</button>
+    <button class="tab" data-tab="org">属性与分类</button>
+    <button class="tab" data-tab="data">数据备份</button>
+  </nav>
+
+  <div class="msg" id="msg" hidden></div>
+
+  <!-- ========== 任务 ========== -->
+  <section class="pane on" data-pane="task">
+
+    <div class="card" id="formCard">
+      <h2 id="formTitle">新建任务</h2>
+      <form id="taskForm" autocomplete="off">
+        <div class="frow">
+          <label class="field grow">
+            <span>任务名称</span>
+            <input id="fTitle" maxlength="30" placeholder="如：运动 30 分钟" required>
+          </label>
+          <label class="field xp">
+            <span>XP</span>
+            <input id="fXp" type="number" min="1" max="9999" step="5" value="50">
+          </label>
+          <label class="field ic">
+            <span>图标</span>
+            <input id="fIcon" maxlength="4" placeholder="💪">
+          </label>
+        </div>
+
+        <div class="frow">
+          <label class="field grow">
+            <span>一级属性</span>
+            <select id="fAttr"></select>
+          </label>
+          <label class="field grow">
+            <span>二级分类</span>
+            <select id="fCat"></select>
+          </label>
+          <label class="field cyc">
+            <span>循环</span>
+            <select id="fType">
+              <option value="daily">每天</option>
+              <option value="weekly">每周</option>
+              <option value="monthly">每月</option>
+              <option value="yearly">每年</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="recur" id="recWeekly" hidden>
+          <span class="lbl">周几</span>
+          <div class="wchips" id="weekdayChips">
+            <button type="button" data-wd="1">一</button>
+            <button type="button" data-wd="2">二</button>
+            <button type="button" data-wd="3">三</button>
+            <button type="button" data-wd="4">四</button>
+            <button type="button" data-wd="5">五</button>
+            <button type="button" data-wd="6">六</button>
+            <button type="button" data-wd="7">日</button>
+          </div>
+        </div>
+
+        <div class="recur" id="recMonthly" hidden>
+          <span class="lbl">几号</span>
+          <select id="fMonthDay"></select>
+        </div>
+
+        <div class="recur" id="recYearly" hidden>
+          <span class="lbl">日期</span>
+          <select id="fYearMonth"></select>
+          <span class="lbl mid">月</span>
+          <select id="fYearDay"></select>
+          <span class="lbl mid">日</span>
+        </div>
+
+        <div class="hint" id="recHint"></div>
+
+        <div class="actions">
+          <button class="primary" type="submit" id="btnSave">保存任务</button>
+          <button type="button" id="btnCancelEdit" hidden>取消编辑</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2>任务清单 <span class="count" id="taskCount"></span></h2>
+      <div id="taskListAdm"></div>
+    </div>
+  </section>
+
+  <!-- ========== 属性与分类 ========== -->
+  <section class="pane" data-pane="org">
+    <div class="card">
+      <h2>一级属性（六大属性）</h2>
+      <p class="note">属性 id 是历史记录的归属键，改名不影响已有数据；颜色格式 <code>#RRGGBB</code>。</p>
+      <div class="attr-grid" id="attrEditor"></div>
+    </div>
+
+    <div class="card">
+      <h2>二级分类</h2>
+      <div class="frow cat-add">
+        <label class="field" style="width:160px">
+          <span>归属属性</span>
+          <select id="catAttr"></select>
+        </label>
+        <label class="field grow">
+          <span>新分类名称</span>
+          <input id="catName" maxlength="10" placeholder="如：运动 / 阅读 / 复盘">
+        </label>
+        <button class="primary" id="btnAddCat">添加分类</button>
+      </div>
+      <div id="catGroups" class="cat-groups"></div>
+    </div>
+  </section>
+
+  <!-- ========== 数据 ========== -->
+  <section class="pane" data-pane="data">
+    <div class="card">
+      <h2>备份与恢复</h2>
+      <p class="note">数据只存在当前浏览器。换设备、清缓存、换浏览器之前先导出。</p>
+      <div class="actions">
+        <button class="primary" id="btnExport">导出备份 JSON</button>
+        <button id="btnImport">导入备份</button>
+        <button class="danger" id="btnReset">重置为初始数据</button>
+      </div>
+      <pre id="out">数据统计：—</pre>
+    </div>
+  </section>
+
+  <div class="foot">v0.2 · admin · 与打卡页共用 <code>reborn.life-rpg.v1</code></div>
+</div>
+
+<input type="file" id="fileInput" accept="application/json,.json" hidden>
+
+<script src="assets/rules.js?v=20261207b"></script>
+<script src="assets/seed.js?v=20261207b"></script>
+<script src="assets/store.js?v=20261207b"></script>
+<script src="assets/admin.js?v=20261207b"></script>
+</body>
+</html>

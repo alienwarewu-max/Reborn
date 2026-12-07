@@ -77,6 +77,14 @@
     for (var i = 0; i < S.wishes.length; i++) if (S.wishes[i].id === id) return S.wishes[i];
     return null;
   }
+  function findAttr(id) {
+    for (var i = 0; i < S.attributes.length; i++) if (S.attributes[i].id === id) return S.attributes[i];
+    return null;
+  }
+  function findCategory(id) {
+    for (var i = 0; i < S.categories.length; i++) if (S.categories[i].id === id) return S.categories[i];
+    return null;
+  }
   function hasLevelUp(attrId, level) {
     return S.events.some(function (e) {
       return e.type === 'levelup' && e.attrId === attrId && e.level === level;
@@ -257,6 +265,7 @@
       xp: Math.round(xp),
       order: order,
       enabled: true,
+      icon: String(draft.icon || '').trim() || '📌',
       createdAt: rules.getDayKey(new Date()),
       recurrence: normalizeRecurrence(draft.recurrence)
     };
@@ -280,6 +289,7 @@
     }
     if (patch.attrId !== undefined) h.attrId = patch.attrId;
     if (patch.categoryId !== undefined) h.categoryId = patch.categoryId || null;
+    if (patch.icon !== undefined) h.icon = String(patch.icon || '').trim() || h.icon;
     if (patch.recurrence !== undefined) h.recurrence = normalizeRecurrence(patch.recurrence);
     save();
     return { ok: true, habit: h };
@@ -318,9 +328,30 @@
 
   function addCategory(attrId, name) {
     init();
-    if (!String(name || '').trim()) return { ok: false, reason: 'empty-name' };
-    var c = { id: newId('c'), attrId: attrId, name: String(name).trim() };
+    var label = String(name || '').trim();
+    if (!label) return { ok: false, reason: 'empty-name' };
+    if (!findAttr(attrId)) return { ok: false, reason: 'bad-attr' };
+    // 同一属性下同名分类视为已存在，避免下拉里出现两条一样的
+    var dup = S.categories.some(function (c) { return c.attrId === attrId && c.name === label; });
+    if (dup) return { ok: false, reason: 'duplicate' };
+    var c = { id: newId('c'), attrId: attrId, name: label };
     S.categories.push(c);
+    save();
+    return { ok: true, category: c };
+  }
+
+  function updateCategory(categoryId, patch) {
+    init();
+    var c = findCategory(categoryId);
+    if (!c) return { ok: false, reason: 'no-category' };
+    if (patch.name !== undefined) {
+      var label = String(patch.name || '').trim();
+      if (!label) return { ok: false, reason: 'empty-name' };
+      var dup = S.categories.some(function (x) { return x.id !== c.id && x.attrId === c.attrId && x.name === label; });
+      if (dup) return { ok: false, reason: 'duplicate' };
+      c.name = label;
+    }
+    // 故意不支持跨属性迁移：历史事件按当时的 attrId 归集，改了会让同一分类的旧账落在别的属性下
     save();
     return { ok: true, category: c };
   }
@@ -336,6 +367,51 @@
   function categoriesOf(attrId) {
     init();
     return S.categories.filter(function (c) { return c.attrId === attrId; });
+  }
+
+  function habitsOf(attrId) {
+    init();
+    return S.habits.filter(function (h) { return h.attrId === attrId; });
+  }
+
+  /* ---------- 属性 ---------- */
+
+  function updateAttribute(attrId, patch) {
+    init();
+    var a = findAttr(attrId);
+    if (!a) return { ok: false, reason: 'no-attr' };
+    if (patch.name !== undefined) {
+      var name = String(patch.name || '').trim();
+      if (!name) return { ok: false, reason: 'empty-name' };
+      a.name = name;
+    }
+    if (patch.icon !== undefined) a.icon = String(patch.icon || '').trim() || a.icon;
+    if (patch.tag !== undefined) a.tag = String(patch.tag || '').trim();
+    if (patch.color !== undefined) {
+      var color = String(patch.color || '').trim();
+      if (!/^#[0-9a-fA-F]{6}$/.test(color)) return { ok: false, reason: 'bad-color' };
+      a.color = color.toLowerCase();
+    }
+    save();
+    return { ok: true, attribute: a };
+  }
+
+  function addAttribute(draft) {
+    init();
+    var name = String((draft && draft.name) || '').trim();
+    if (!name) return { ok: false, reason: 'empty-name' };
+    var color = String((draft && draft.color) || '#38bdf8').trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) return { ok: false, reason: 'bad-color' };
+    var a = {
+      id: newId('attr'),
+      name: name,
+      icon: String((draft && draft.icon) || '⭐').trim() || '⭐',
+      color: color.toLowerCase(),
+      tag: String((draft && draft.tag) || '').trim()
+    };
+    S.attributes.push(a);
+    save();
+    return { ok: true, attribute: a };
   }
 
   /* ---------- 冲刺 ---------- */
@@ -453,8 +529,12 @@
     moveHabit: moveHabit,
     removeHabit: removeHabit,
     addCategory: addCategory,
+    updateCategory: updateCategory,
     removeCategory: removeCategory,
     categoriesOf: categoriesOf,
+    habitsOf: habitsOf,
+    addAttribute: addAttribute,
+    updateAttribute: updateAttribute,
     setSprint: setSprint,
     syncSprintHabits: syncSprintHabits,
     exportJson: exportJson,

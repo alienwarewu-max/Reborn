@@ -1,0 +1,148 @@
+/* 人生 RPG · 后台管理页样式（复用 styles.css 的变量与基础组件） */
+
+.top-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* ---------- Tab ---------- */
+.tabs { display: flex; gap: 6px; margin-bottom: 12px; padding: 4px; border-radius: 12px; background: var(--bg-soft); border: 1px solid var(--line); }
+.tab {
+  flex: 1; padding: 8px 10px; border: none; background: transparent; color: var(--text-soft);
+  border-radius: 9px; font-size: 13px;
+}
+.tab:hover { background: var(--card-hover); color: var(--text); }
+.tab.on { background: #1d4ed8; color: #fff; }
+.tab.on:hover { background: #2563eb; }
+
+.pane { display: none; }
+.pane.on { display: block; }
+.pane > .card + .card { margin-top: 12px; }
+
+/* ---------- 提示条 ---------- */
+.msg {
+  margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13px;
+  border: 1px solid #1e4d3a; background: #10241c; color: #6ee7b7;
+}
+.msg.bad { border-color: #4a2230; background: #2a141a; color: #fca5a5; }
+
+.note { color: var(--text-soft); font-size: 12px; margin: -2px 0 12px; line-height: 1.7; }
+.note code, .foot code { background: #0b101c; padding: 1px 5px; border-radius: 5px; color: #9fb0d0; }
+.count { color: var(--text-soft); font-size: 12px; font-weight: 400; margin-left: 6px; }
+.empty, .empty-mini { color: var(--text-soft); font-size: 13px; margin: 8px 0; }
+.empty-mini { font-size: 12px; color: #5c6780; }
+
+/* ---------- 表单 ---------- */
+.frow { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 10px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field > span { font-size: 11px; color: var(--text-soft); letter-spacing: 0.3px; }
+.field.grow { flex: 1; min-width: 150px; }
+.field.xp { width: 96px; }
+.field.ic { width: 82px; }
+.field.cyc { width: 120px; }
+.field.col { width: 96px; }
+
+input, select {
+  font: inherit; font-size: 13px; color: var(--text);
+  padding: 8px 10px; border-radius: 9px; width: 100%;
+  border: 1px solid var(--line); background: #0b101c;
+  outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+}
+input:focus, select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18); }
+input::placeholder { color: #4b556b; }
+select { cursor: pointer; }
+
+.recur {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 12px; margin-bottom: 10px; border-radius: 10px;
+  background: #0b101c; border: 1px solid var(--line);
+}
+.lbl { font-size: 12px; color: var(--text-soft); }
+.lbl.mid { margin: 0 -2px; }
+.recur select { width: auto; min-width: 84px; }
+
+.wchips { display: flex; gap: 6px; flex-wrap: wrap; }
+.wchips button {
+  width: 34px; height: 34px; padding: 0; border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; color: var(--text-soft);
+}
+.wchips button.on { background: #1d4ed8; border-color: #2563eb; color: #fff; }
+
+.hint { color: var(--text-soft); font-size: 12px; line-height: 1.7; margin: 2px 0 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.actions button[hidden] { display: none; }
+
+/* ---------- 任务清单 ---------- */
+.titem {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 0; border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.titem:first-child { border-top: none; }
+.titem.editing { background: #101a30; box-shadow: inset 3px 0 0 #2563eb; padding-left: 10px; border-radius: 8px; }
+.titem.off { opacity: 0.55; }
+.tic { font-size: 17px; width: 22px; text-align: center; flex: none; }
+.tmain { flex: 1; min-width: 160px; }
+.tn { font-size: 14px; }
+.tm { color: var(--text-soft); font-size: 12px; margin-top: 2px; }
+.txp { color: var(--gold); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tops { display: flex; gap: 4px; }
+.tops button {
+  width: 28px; height: 28px; padding: 0; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px;
+}
+.tops button:disabled { opacity: 0.3; cursor: not-allowed; }
+.tacts { display: flex; gap: 4px; }
+.tacts button { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+.tacts button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* ---------- 属性卡 ---------- */
+.attr-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.acard { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--bg-soft); }
+.ahead {
+  display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px;
+  padding-left: 9px; border-left: 3px solid var(--gold);
+}
+.aicon { font-size: 16px; }
+.ahead b { font-size: 14px; font-weight: 600; }
+.ameta { color: #5c6780; font-size: 11px; margin-left: auto; }
+.acard .actions { margin-top: 2px; }
+
+/* ---------- 分类 ---------- */
+.cat-add { padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.cat-add button { height: 36px; }
+.cat-groups { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.cgroup { display: flex; gap: 10px; align-items: flex-start; }
+.cgh {
+  width: 92px; flex: none; font-size: 13px; color: var(--text-soft);
+  padding-top: 4px; white-space: nowrap;
+}
+.chips { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+.cchip {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 4px 4px 4px 10px; border-radius: 999px;
+  background: #1e2740; border: 1px solid #2b3652; font-size: 12px; color: #c3cfe6;
+}
+.cchip b { font-weight: 500; }
+.cchip i {
+  font-style: normal; font-size: 10px; color: #8b95ad;
+  background: #0b101c; border-radius: 999px; padding: 0 5px; margin-left: 4px;
+}
+.cchip .mini {
+  padding: 0; width: 20px; height: 20px; border-radius: 999px; font-size: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: none; color: #7d8aa4;
+}
+.cchip .mini:hover { background: #2b3652; color: var(--text); }
+.cchip .mini.bad:hover { background: #4a2230; color: var(--bad); }
+.cin { padding: 2px 8px; font-size: 12px; border-radius: 999px; width: 92px; }
+
+@media (max-width: 860px) {
+  .attr-grid { grid-template-columns: 1fr; }
+  .field.grow { min-width: 120px; }
+  .cgroup { flex-direction: column; gap: 4px; }
+  .cgh { width: auto; padding-top: 0; }
+  .titem { gap: 8px; }
+  .tmain { min-width: 120px; }
+  .tops { order: 5; }
+  .tacts { order: 6; width: 100%; }
+  .tacts button { flex: 1; }
+}

@@ -40,6 +40,14 @@ body {
 }
 .badge b { color: var(--gold); }
 
+.top-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.btn-link {
+  display: inline-block; padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--bg-soft);
+  color: var(--text); text-decoration: none; font-size: 12px;
+}
+.btn-link:hover { background: var(--card-hover); border-color: #35415f; }
+
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
 .grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; }
 

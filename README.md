@@ -11,13 +11,23 @@
 |---|---|---|
 | P0 | 规则定稿（等级/金币/连击/循环/冲刺） | ✅ |
 | P1 | 数据地基（rules / store / seed + 79 项测试） | ✅ |
+| P1.5 | 后台管理页：任务 / 属性 / 分类 CRUD | ✅ |
 | P2 | 仪表盘 UI | 待做 |
 
-P1 阶段的 `index.html` 是**自检页**，不是最终界面，用来验证数据层在浏览器里跑得通。
+- `index.html`：打卡页（当前是 P1 自检界面，P2 会做成正式仪表盘）
+- `admin.html`：后台管理页，建任务、改分类、调属性、导入导出
+
+两页共用同一份 `localStorage`，一处保存、另一处刷新即生效。
 
 ## 本地打开
 
-直接双击 `index.html` 即可（无构建、无依赖）。
+双击 `index.html` 或 `admin.html` 都行（无构建、无依赖）。用本地服务器更稳：
+
+```bash
+python -m http.server 8765
+# http://127.0.0.1:8765/index.html  打卡页
+# http://127.0.0.1:8765/admin.html  后台
+```
 
 > 注意：`file://` 打开和 GitHub Pages 打开是**两套独立存储**，数据不互通。日常使用请固定用一个入口。
 
@@ -27,20 +37,25 @@ P1 阶段的 `index.html` 是**自检页**，不是最终界面，用来验证�
 
 ```bash
 node tests/rules.test.js
+node tests/admin.test.js
 ```
 
-覆盖：04:00 业务日边界、ISO 周跨年（2026-W53）、等级公式（145 XP → Lv2 45/150）、连击加成、周期键幂等、折叠区分组、冲刺分母（154）、金币结算与撤销、导入导出。
+覆盖：04:00 业务日边界、ISO 周跨年（2026-W53）、等级公式（145 XP → Lv2 45/150）、连击加成、周期键幂等、折叠区分组、冲刺分母（154）、金币结算与撤销、导入导出，以及后台的任务/分类/属性增改删与校验。
 
 ## 目录
 
 ```
-index.html            入口（P1 自检页）
+index.html            打卡页入口
+admin.html            后台管理页入口
 assets/rules.js       纯函数：业务日、周期键、等级、连击、今日列表、冲刺
-assets/store.js       状态与持久化：打卡/撤销/兑换/任务管理/导入导出
+assets/store.js       状态与持久化：打卡/撤销/兑换/任务/分类/属性/导入导出
 assets/seed.js        初始六大属性 + 7 个示例任务
-assets/app.js         界面逻辑（P2 重做）
-assets/styles.css     样式
-tests/rules.test.js   零依赖断言脚本
+assets/app.js         打卡页界面逻辑（P2 重做）
+assets/admin.js       后台页界面逻辑
+assets/styles.css     公共样式
+assets/admin.css      后台页样式
+tests/rules.test.js   规则与数据层断言（79 项）
+tests/admin.test.js   后台 CRUD 断言（47 项）
 docs/PLAN.md          实现计划
 ```
 
