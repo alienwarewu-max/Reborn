@@ -17,15 +17,19 @@
   var API = 'https://api.github.com';
   var PUSH_DELAY = 2500;          // 本地改动后延迟推送，避免连续操作打成多次提交
   var TIMEOUT = 15000;
-  var CONFLICT_RETRY = 3;         // 409/422 冲突重试次数：两台设备同时写是常态，不是故障
-  var RETRY_BASE = 350;           // 退避基数（毫秒），实际间隔 = base*2^n + 随机抖动
+  var CONFLICT_RETRY = 4;         // 409/422 冲突重试次数：同时写是常态，不是故障
+  var RETRY_BASE = 200;           // 退避基数（毫秒），实际间隔 = base*2^n + 随机抖动
+  var LOCK_KEY = 'reborn.sync.lock.v1';
+  var LOCK_TTL = 8000;            // 同设备另一页面正在写时，等它写完再上，别并行去撞
 
   var cfg = null;                 // { owner, repo, branch, path, token }
   var meta = { sha: null, lastSyncAt: 0, lastError: null, lastErrorAt: 0, lastConflictAt: 0 };
   var runtime = {
     busy: false, queued: false, pendingPush: false,
-    timer: null, retryTimer: null, lastDoneAt: 0, started: false
+    timer: null, retryTimer: null, lastDoneAt: 0, started: false,
+    attempt: 0, retryCount: 0, log: []
   };
+  var ctxId = 'c' + Math.random().toString(36).slice(2, 8);   // 本次页面加载的身份
   var listeners = [];
 
   function wait(ms) {
@@ -36,6 +40,15 @@
   }
   function isConflict(err) {
     return !!err && (err.status === 409 || err.status === 422);
+  }
+  // 同步日志：留给面板看，出问题时不用猜
+  function log(kind, msg) {
+    runtime.log.push({ t: Date.now(), kind: kind, msg: msg || '' });
+    if (runtime.log.length > 40) runtime.log.shift();
+  }
+  function hhmmss(ts) {
+    var d = new Date(ts);
+    return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
   }
 
   /* ---------- 本地存储 ---------- */
@@ -116,15 +129,18 @@
       path: c ? (c.path || DEFAULT_PATH) : DEFAULT_PATH,
       lastSyncAt: meta.lastSyncAt,
       lastError: meta.lastError,
-      pendingPush: runtime.pendingPush
+      pendingPush: runtime.pendingPush,
+      attempt: runtime.attempt,
+      retryCount: runtime.retryCount,
+      log: runtime.log
     };
   }
 
   function describe(s) {
     if (s.state === 'off') return '未开启同步';
-    if (s.state === 'syncing') return '同步中…';
+    if (s.state === 'syncing') return s.attempt ? '重试中 ' + s.attempt + '/4' : '同步中…';
     if (s.state === 'error') return '同步失败：' + (s.lastError || '未知原因');
-    if (s.state === 'conflict') return '等另一台设备写完…';
+    if (s.state === 'conflict') return '正在合并两端更新…';
     if (s.state === 'pending') return '待上传';
     if (!s.lastSyncAt) return '等待首次同步';
     return '已同步 · ' + hhmm(s.lastSyncAt);
@@ -242,13 +258,32 @@
     });
   }
 
+  /* ---------- 同设备写入锁 ---------- */
+
+  // 打卡页与后台页共用 localStorage，两个页面同时上传必然互相顶掉（409）。
+  // 拿一个带 TTL 的轻量锁，谁先拿谁写，另一个等它写完再上。
+  function acquireLock() {
+    var now = Date.now();
+    var cur = readJson(LOCK_KEY);
+    if (cur && cur.owner !== ctxId && cur.until > now) return false;
+    writeJson(LOCK_KEY, { owner: ctxId, until: now + LOCK_TTL });
+    // 读-写不是原子的：写完立刻回读确认，被另一个页面抢了就认输
+    var check = readJson(LOCK_KEY);
+    return !!(check && check.owner === ctxId);
+  }
+  function releaseLock() {
+    var cur = readJson(LOCK_KEY);
+    if (cur && cur.owner === ctxId) writeJson(LOCK_KEY, null);
+  }
+
   /* ---------- 同步主流程 ---------- */
 
   // 一次完整往返：拉云端 → 合并入本地 → 必要时推回。冲突（409/422）指数退避重试
-  function roundtrip(attempt) {
+  function roundtrip(attempt, lockWait) {
     var c = loadCfg();
     if (!c) return Promise.resolve({ ok: false, reason: 'not-configured' });
     attempt = attempt || 0;
+    lockWait = lockWait || 0;
 
     return fetchRemote(c).then(function (remote) {
       var local = store.getState();
@@ -260,9 +295,10 @@
       } else {
         var m = store.mergeStates(local, remote.state);
         merged = m.state;
-        var remoteAt = Number(remote.state.configUpdatedAt) || 0;
-        var mergedAt = Number(merged.configUpdatedAt) || 0;
-        needPush = merged.events.length !== remote.state.events.length || mergedAt !== remoteAt;
+
+        // 内容真的不一样才写：按内容比对，而不是只数事件条数，
+        // 免得一份「等价但字段顺序不同」的数据被反复重传
+        needPush = JSON.stringify(merged) !== JSON.stringify(remote.state);
 
         // 合并结果一律落回本地：否则「本地有新打卡 + 云端有新配置」时，推上去的那份和本地不一致，
         // 下一次同步又会判成有差异，两台设备来回推个没完
@@ -274,15 +310,29 @@
         return { ok: true, pushed: false, events: merged.events.length };
       }
 
+      // 同设备另一个页面正在写 → 等它 300~700ms 再来（最多等 6 轮，锁过期就强上）
+      if (!acquireLock() && lockWait < 6) {
+        log('wait', '本机另一页面正在上传，稍等');
+        return wait(300 + rand(400)).then(function () {
+          return roundtrip(attempt, lockWait + 1);
+        });
+      }
+
       return writeRemote(c, merged, remote.sha).then(function (w) {
+        releaseLock();
         meta.sha = w.sha || remote.sha; saveMeta();
         return { ok: true, pushed: true, events: merged.events.length };
       }, function (err) {
+        releaseLock();
         // 云端被另一台设备抢先写过：退避 + 随机抖动后再拉一次重合并
         // 抖动是关键 —— 两台设备若同时失败、同时立刻重试，只会一次次撞在一起
         if (isConflict(err) && attempt < CONFLICT_RETRY) {
-          return wait(RETRY_BASE * Math.pow(2, attempt) + rand(500)).then(function () {
-            return roundtrip(attempt + 1);
+          log('conflict', '写冲突，第 ' + (attempt + 1) + ' 次重试');
+          runtime.attempt = attempt + 1;
+          emit();
+          var ms = RETRY_BASE * Math.pow(2, attempt) + rand(300);
+          return wait(ms).then(function () {
+            return roundtrip(attempt + 1, lockWait);
           });
         }
         throw err;
@@ -299,14 +349,18 @@
     }
     runtime.busy = true;
     runtime.pendingPush = false;
+    runtime.attempt = 0;
     emit();
 
-    return roundtrip(0).then(function (res) {
+    return roundtrip(0, 0).then(function (res) {
       meta.lastSyncAt = Date.now();
       meta.lastError = null;
       meta.lastErrorAt = 0;
       meta.lastConflictAt = 0;
+      runtime.retryCount = 0;
+      runtime.attempt = 0;
       saveMeta();
+      log('ok', res.pushed ? '已上传' : '已是最新');
       return res;
     }, function (err) {
       if (isConflict(err)) {
@@ -316,6 +370,8 @@
         meta.lastConflictAt = Date.now();
         saveMeta();
         runtime.pendingPush = true;
+        runtime.retryCount++;
+        log('pending', '冲突未解，安排后台重试 #' + runtime.retryCount);
         scheduleRetry();
         throw err;
       }
@@ -324,6 +380,7 @@
       saveMeta();
       // 网络类失败保留待上传标记，联网后自动补
       runtime.pendingPush = true;
+      log('error', meta.lastError);
       throw err;
     }).then(function (res) {
       runtime.busy = false;
@@ -335,7 +392,7 @@
       runtime.busy = false;
       runtime.lastDoneAt = Date.now();
       emit();
-      if (runtime.queued) { runtime.queued = false; setTimeout(function () { syncNow(); }, 2000 + rand(1500)); }
+      if (runtime.queued) { runtime.queued = false; setTimeout(function () { syncNow(); }, 1200 + rand(1200)); }
       return {
         ok: false,
         reason: isConflict(err) ? 'conflict' : 'error',
@@ -344,13 +401,13 @@
     });
   }
 
-  // 冲突后过一会儿自己再来，间隔带抖动，免得两台设备踩同一个点
+  // 冲突后过一会儿自己再来：1~2.5 秒内就再试一次，别让用户干等
   function scheduleRetry() {
     if (runtime.retryTimer) return;
     runtime.retryTimer = setTimeout(function () {
       runtime.retryTimer = null;
       syncNow().catch(function () { /* 状态里已有记录 */ });
-    }, 4000 + rand(4000));
+    }, 1000 + rand(1500));
   }
 
   // 自动触发（切回页面 / 窗口聚焦 / 恢复网络）：1.2 秒内只跑一次，
@@ -467,6 +524,10 @@
     configure: configure,
     disconnect: disconnect,
     parseRepoInput: parseRepoInput,
+    getLog: function () { return runtime.log.slice(); },
+    logText: function () {
+      return runtime.log.map(function (x) { return hhmmss(x.t) + '  ' + x.msg; });
+    },
     // 供测试使用
     _internal: { fetchRemote: fetchRemote, writeRemote: writeRemote, b64encode: b64encode, b64decode: b64decode, explain: explain }
   };

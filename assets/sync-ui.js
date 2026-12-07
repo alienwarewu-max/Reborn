@@ -163,6 +163,11 @@
     var desc = sync.describe(s);
     var cls = s.state === 'error' ? 'bad' : (s.state === 'pending' || s.state === 'conflict' ? 'warn' : 'ok');
     var when = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString() : '还没成功同步过';
+    var lines = (typeof sync.logText === 'function' ? sync.logText() : []).slice(-12).reverse();
+    var logHtml = lines.length
+      ? '<details class="sy-log"><summary>同步记录（最近 ' + lines.length + ' 条）</summary>' +
+          '<pre>' + lines.map(esc).join('\n') + '</pre></details>'
+      : '';
     return '' +
       '<div class="sy-state ' + cls + '">' + esc(desc) + '</div>' +
       '<div class="sy-meta">' +
@@ -175,7 +180,8 @@
         '<button type="button" class="primary" data-sync-act="now">立即同步</button>' +
         '<button type="button" class="danger" data-sync-act="off">断开</button>' +
       '</div>' +
-      '<p class="sy-tip">打卡、改任务、兑换心愿后会自动上传（约 2 秒延迟）。切换回这个页面时会自动拉取一次最新数据。</p>';
+      '<p class="sy-tip">打卡、改任务、兑换心愿后会自动上传（约 2 秒延迟）。切换回这个页面时会自动拉取一次最新数据。</p>' +
+      logHtml;
   }
 
   /* ---------- 操作 ---------- */

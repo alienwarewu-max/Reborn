@@ -233,3 +233,10 @@ pre {
 .sy-meta > div { display: flex; gap: 10px; }
 .sy-meta span { color: var(--text-soft); min-width: 76px; flex: none; }
 .sy-meta b { color: var(--text); font-weight: 500; word-break: break-all; }
+.sy-log { margin-top: 12px; font-size: 12px; color: var(--text-soft); }
+.sy-log summary { cursor: pointer; padding: 4px 0; }
+.sy-log pre {
+  margin: 6px 0 0; padding: 10px; max-height: 160px; overflow: auto;
+  background: #0b101c; border: 1px solid var(--line); border-radius: 8px;
+  font-size: 11px; line-height: 1.7; white-space: pre-wrap;
+}
