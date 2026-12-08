@@ -564,6 +564,62 @@
     return { ok: true, attribute: a };
   }
 
+  /* ---------- 页面文案（左上角标题 / 副标题） ---------- */
+
+  var BRAND_MAX = { title: 24, subtitle: 40 };
+  var BRAND_DEFAULT = (seed && seed.BRANDING) || {
+    title: '人生 RPG · 打卡练级器',
+    subtitle: '把日子过成练级 · 打卡记录跟着账号走'
+  };
+
+  function brandingOf(st) {
+    var b = (st && st.settings && st.settings.branding) || {};
+    return {
+      title: String(b.title == null || b.title === '' ? BRAND_DEFAULT.title : b.title),
+      subtitle: String(b.subtitle == null ? BRAND_DEFAULT.subtitle : b.subtitle),
+      isDefault: (!b.title && !b.subtitle)
+    };
+  }
+
+  function getBranding() { init(); return brandingOf(S); }
+
+  function updateBranding(patch) {
+    init();
+    if (!S.settings) S.settings = {};
+    var cur = S.settings.branding || { title: '', subtitle: '' };
+    if (patch.title !== undefined) {
+      var t = String(patch.title || '').trim();
+      if (!t) return { ok: false, reason: 'empty-title' };
+      cur.title = t.slice(0, BRAND_MAX.title);
+    }
+    if (patch.subtitle !== undefined) {
+      cur.subtitle = String(patch.subtitle || '').trim().slice(0, BRAND_MAX.subtitle);
+    }
+    S.settings.branding = cur;
+    saveConfig();
+    return { ok: true, branding: brandingOf(S) };
+  }
+
+  function resetBranding() {
+    init();
+    if (!S.settings) S.settings = {};
+    S.settings.branding = { title: BRAND_DEFAULT.title, subtitle: BRAND_DEFAULT.subtitle };
+    saveConfig();
+    return { ok: true, branding: brandingOf(S) };
+  }
+
+  /* ---------- 日历与打卡记录 ---------- */
+
+  function getCalendar(year, month0) {
+    init();
+    return rules.calendarMonth(S, year, month0);
+  }
+
+  function getCheckins(filter) {
+    init();
+    return rules.listCheckins(S, filter || {});
+  }
+
   /* ---------- 冲刺 ---------- */
 
   function setSprint(cfg) {
@@ -688,6 +744,11 @@
     categoriesOf: categoriesOf,
     habitsOf: habitsOf,
     updatePlayer: updatePlayer,
+    getBranding: getBranding,
+    updateBranding: updateBranding,
+    resetBranding: resetBranding,
+    getCalendar: getCalendar,
+    getCheckins: getCheckins,
     addAttribute: addAttribute,
     updateAttribute: updateAttribute,
     setSprint: setSprint,

@@ -210,3 +210,43 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.65); cu
 
   .cchip .cin { width: 78px; }
 }
+
+/* ---------- 打卡记录 ---------- */
+.rec-filters { margin-bottom: 0; }
+.rec-filters .field { width: auto; min-width: 120px; flex: 1 1 120px; }
+.rec-quick { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 12px; }
+.rec-quick button {
+  padding: 5px 11px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-soft);
+}
+.rec-quick button:hover { background: var(--card-hover); color: var(--text); border-color: #35415f; }
+
+.rec-sum {
+  padding: 9px 12px; border-radius: 10px; margin-bottom: 12px;
+  background: #0b101c; border: 1px solid var(--line); font-size: 12px; color: var(--text-soft);
+}
+.rec-sum b { color: var(--gold); font-size: 13px; }
+
+.rec-day { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+.rec-day:first-child { border-top: none; padding-top: 0; margin-top: 0; }
+.rec-dh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12px; margin-bottom: 4px; }
+.rec-dh b { font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
+.rec-dh span { color: #5c6780; }
+
+.rec-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 6px; border-radius: 8px; font-size: 13px;
+}
+.rec-row:hover { background: var(--card-hover); }
+.rec-row .rt { color: #5c6780; font-size: 11px; font-variant-numeric: tabular-nums; width: 38px; flex: none; }
+.rec-row .ri { width: 18px; text-align: center; flex: none; }
+.rec-row .rn { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-row .rc { color: var(--text-soft); font-size: 11px; flex: none; }
+.rec-row .rx { color: var(--gold); font-size: 12px; font-variant-numeric: tabular-nums; width: 46px; text-align: right; flex: none; }
+.rec-empty, .rec-more { color: #5c6780; font-size: 12px; padding: 12px 4px; }
+
+@media (max-width: 680px) {
+  .rec-filters .field { flex: 1 1 calc(50% - 5px); min-width: 0; }
+  .rec-row { gap: 6px; font-size: 12px; }
+  .rec-row .rc { display: none; }
+}

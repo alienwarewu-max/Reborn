@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>人生 RPG · 打卡练级器（P1 自检页）</title>
-<link rel="stylesheet" href="assets/styles.css?v=20261208b">
+<link rel="stylesheet" href="assets/styles.css?v=20261208c">
 </head>
 <body>
 <div class="wrap">
 
   <header class="top">
-    <div>
-      <h1 class="title">人生 RPG · 打卡练级器</h1>
-      <p class="sub">把日子过成练级 · 打卡记录跟着账号走</p>
+    <div class="brand">
+      <h1 class="title" id="brandTitle" title="点击可改标题">人生 RPG · 打卡练级器</h1>
+      <p class="sub" id="brandSub" title="点击可改副标题">把日子过成练级 · 打卡记录跟着账号走</p>
     </div>
     <div class="top-right">
       <div class="clock">
@@ -70,6 +70,29 @@
     </div>
   </section>
 
+  <section class="card cal-card" style="margin-top:12px">
+    <div class="cal-head">
+      <h2>打卡日历</h2>
+      <div class="cal-nav">
+        <button type="button" class="cal-btn" id="calPrev" aria-label="上个月">‹</button>
+        <b id="calLabel">—</b>
+        <button type="button" class="cal-btn" id="calNext" aria-label="下个月">›</button>
+        <button type="button" class="cal-today" id="calGoToday">今天</button>
+      </div>
+    </div>
+    <div class="cal-week"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+    <div class="cal-grid" id="calGrid"></div>
+    <div class="cal-legend">
+      <span class="lg"><i class="lg-dot lv-0"></i>未打</span>
+      <span class="lg"><i class="lg-dot lv-1"></i>少量</span>
+      <span class="lg"><i class="lg-dot lv-2"></i>过半</span>
+      <span class="lg"><i class="lg-dot lv-3"></i>接近满</span>
+      <span class="lg"><i class="lg-dot lv-4"></i>全完成</span>
+      <span class="cal-stat" id="calStat"></span>
+    </div>
+    <div class="cal-day" id="calDay" hidden></div>
+  </section>
+
   <section class="card" style="margin-top:12px">
     <h2>数据层工具</h2>
     <div class="actions">
@@ -82,17 +105,17 @@
     <pre id="out">点「运行自检」开始。</pre>
   </section>
 
-  <div class="foot">v0.1 · <span id="ver">20261207d</span> · P1 数据地基（界面将在 P2 重做）</div>
+  <div class="foot">v0.3 · <span id="ver">20261208c</span> · 打卡日历 / 页面文案 / 跨设备同步</div>
 </div>
 
 <input type="file" id="fileInput" accept="application/json,.json" style="display:none">
 <input type="file" id="avatarInput" accept="image/*" style="display:none">
 
-<script src="assets/rules.js?v=20261208b"></script>
-<script src="assets/seed.js?v=20261208b"></script>
-<script src="assets/store.js?v=20261208b"></script>
-<script src="assets/sync.js?v=20261208b"></script>
-<script src="assets/app.js?v=20261208b"></script>
-<script src="assets/sync-ui.js?v=20261208b"></script>
+<script src="assets/rules.js?v=20261208c"></script>
+<script src="assets/seed.js?v=20261208c"></script>
+<script src="assets/store.js?v=20261208c"></script>
+<script src="assets/sync.js?v=20261208c"></script>
+<script src="assets/app.js?v=20261208c"></script>
+<script src="assets/sync-ui.js?v=20261208c"></script>
 </body>
 </html>

@@ -402,6 +402,96 @@
     };
   }
 
+  /* ---------- 日历与打卡记录 ---------- */
+
+  function monthLength(year, month0) { return new Date(year, month0 + 1, 0).getDate(); }
+
+  /* 一个月的每日完成情况。
+   * 分母直接用 getTodayList 的口径（锁定/区间外的任务不计入），保证日历和今日列表对得上。
+   * 返回的 firstWeekday 以周一为 1、周日为 7，方便前端排格子。 */
+  function calendarMonth(state, year, month0) {
+    var n = monthLength(year, month0);
+    var checked = collectChecked(state);
+    var xpByDay = {};
+    Object.keys(checked).forEach(function (k) {
+      var e = checked[k];
+      if (!e || e.type !== 'checkin' || !e.day) return;
+      xpByDay[e.day] = (xpByDay[e.day] || 0) + (e.xp || 0);
+    });
+
+    var days = [], sumDone = 0, sumTotal = 0, sumXp = 0, activeDays = 0;
+    for (var d = 1; d <= n; d++) {
+      var key = dateToDayKey(new Date(year, month0, d, 12));
+      var t = getTodayList(state, key);
+      var xp = xpByDay[key] || 0;
+      sumDone += t.doneCount; sumTotal += t.total; sumXp += xp;
+      if (t.doneCount > 0) activeDays++;
+      days.push({
+        dayKey: key, day: d, done: t.doneCount, total: t.total, xp: xp,
+        percent: t.total ? Math.round((t.doneCount / t.total) * 100) : (t.doneCount ? 100 : 0)
+      });
+    }
+
+    var first = new Date(year, month0, 1, 12);
+    return {
+      year: year, month: month0 + 1, days: days,
+      firstWeekday: first.getDay() === 0 ? 7 : first.getDay(),
+      stats: {
+        done: sumDone, total: sumTotal, xp: sumXp, activeDays: activeDays,
+        percent: sumTotal ? Math.round((sumDone / sumTotal) * 100) : 0
+      }
+    };
+  }
+
+  /* 所有有效打卡（已被撤销的不算），可按属性 / 分类 / 任务 / 日期区间过滤。
+   * 按日倒序，同一天按时间倒序。 */
+  function listCheckins(state, filter) {
+    filter = filter || {};
+    var checked = collectChecked(state);
+    var hMap = {}, aMap = {}, cMap = {};
+    (state.habits || []).forEach(function (h) { hMap[h.id] = h; });
+    (state.attributes || []).forEach(function (a) { aMap[a.id] = a; });
+    (state.categories || []).forEach(function (c) { cMap[c.id] = c; });
+
+    var rows = [];
+    Object.keys(checked).forEach(function (k) {
+      var e = checked[k];
+      if (!e || e.type !== 'checkin' || !e.day) return;
+      if (filter.from && e.day < filter.from) return;
+      if (filter.to && e.day > filter.to) return;
+      if (filter.attrId && e.attrId !== filter.attrId) return;
+      if (filter.habitId && e.habitId !== filter.habitId) return;
+
+      var h = hMap[e.habitId] || null;
+      var catId = h ? h.categoryId : null;
+      if (filter.categoryId && catId !== filter.categoryId) return;
+
+      rows.push({
+        id: e.id, ts: e.ts, day: e.day, periodKey: e.periodKey,
+        habitId: e.habitId,
+        habitTitle: h ? h.title : '（已删除的任务）',
+        icon: h ? (h.icon || '📌') : '❓',
+        attrId: e.attrId,
+        attrName: aMap[e.attrId] ? aMap[e.attrId].name : e.attrId,
+        categoryName: (catId && cMap[catId]) ? cMap[catId].name : '未分类',
+        xp: e.xp || 0, coins: e.coins || 0
+      });
+    });
+
+    rows.sort(function (x, y) {
+      if (x.day !== y.day) return x.day < y.day ? 1 : -1;
+      return String(y.ts) < String(x.ts) ? -1 : 1;
+    });
+
+    var xp = 0, coins = 0, daySet = {};
+    rows.forEach(function (r) { xp += r.xp; coins += r.coins; daySet[r.day] = 1; });
+
+    return {
+      rows: rows, count: rows.length, xp: xp, coins: coins,
+      days: Object.keys(daySet).length
+    };
+  }
+
   var api = {
     DAY_START_HOUR: DAY_START_HOUR,
     FOLD_GAP_DAYS: FOLD_GAP_DAYS,
@@ -430,6 +520,9 @@
     streakDays: streakDays,
     recompute: recompute,
     getTodayList: getTodayList,
+    calendarMonth: calendarMonth,
+    listCheckins: listCheckins,
+    monthLength: monthLength,
     calcSprint: calcSprint
   };
 

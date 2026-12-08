@@ -346,6 +346,76 @@ var exported = JSON.parse(store.exportJson(at(2026, 12, 7, 10)));
 eq('导出里带玩家资料', [exported.data.player.name, exported.data.player.avatar === tiny], ['改名验证', true]);
 
 /* ---------------------------------------------------------------- */
+group('24. 打卡日历（分母与今日列表同口径）');
+
+store.reset(at(2026, 12, 1));
+store.checkin('h-sport', at(2026, 12, 1, 9));
+store.checkin('h-read', at(2026, 12, 1, 10));
+store.checkin('h-sport', at(2026, 12, 3, 9));
+
+var dec = store.getCalendar(2026, 11);
+eq('12 月有 31 天', dec.days.length, 31);
+eq('2026-12-01 是周二（周一为 1）', dec.firstWeekday, 2);
+eq('12-01 完成 2 次', [dec.days[0].done, dec.days[0].total], [2, 7]);
+eq('12-02 没有打卡', dec.days[1].done, 0);
+eq('12-03 完成 1 次', dec.days[2].done, 1);
+eq('12-01 的 XP 已累计', dec.days[0].xp, 90);
+eq('本月有打卡的天数', dec.stats.activeDays, 2);
+eq('本月完成总数', dec.stats.done, 3);
+eq('本月 XP 合计', dec.stats.xp, 140);
+
+// 撤销后日历要跟着回退
+store.uncheck('h-read', at(2026, 12, 1, 10));
+eq('撤销后 12-01 只剩 1 次', store.getCalendar(2026, 11).days[0].done, 1);
+
+// 跨月：11 月不该看到 12 月的记录
+eq('11 月无记录', store.getCalendar(2026, 10).stats.done, 0);
+eq('11 月天数', store.getCalendar(2026, 10).days.length, 30);
+eq('2026-02 天数', store.getCalendar(2026, 1).days.length, 28);
+
+/* ---------------------------------------------------------------- */
+group('25. 打卡记录列表（筛选）');
+
+var allRec = store.getCheckins({});
+eq('共 2 条有效打卡', allRec.count, 2);
+eq('按天倒序：最新的是 12-03', allRec.rows[0].day, '2026-12-03');
+eq('覆盖 2 天', allRec.days, 2);
+eq('累计 XP', allRec.xp, 100);   // 12-01 的阅读已被撤销，剩运动 50 + 12-03 运动 50
+eq('记录里带任务名与属性名', [allRec.rows[0].habitTitle, allRec.rows[0].attrName], ['运动 30 分钟', '健康']);
+
+eq('按属性筛选（健康）', store.getCheckins({ attrId: 'health' }).count, 2);
+eq('按属性筛选（学习）', store.getCheckins({ attrId: 'study' }).count, 0);
+eq('按分类筛选（运动）', store.getCheckins({ categoryId: 'c-sport' }).count, 2);
+eq('按任务筛选', store.getCheckins({ habitId: 'h-read' }).count, 0);
+eq('按日期区间筛选（只 12-03）', store.getCheckins({ from: '2026-12-03', to: '2026-12-03' }).count, 1);
+eq('区间外没有记录', store.getCheckins({ from: '2026-11-01', to: '2026-11-30' }).count, 0);
+
+// 撤销过的不算「完成」
+store.checkin('h-read', at(2026, 12, 4, 9));
+eq('新打卡后共 3 条', store.getCheckins({}).count, 3);
+store.uncheck('h-read', at(2026, 12, 4, 9));
+eq('撤销后回到 2 条', store.getCheckins({}).count, 2);
+
+/* ---------------------------------------------------------------- */
+group('26. 页面文案（左上角标题 / 副标题）');
+
+var b0 = store.getBranding();
+eq('出厂标题', b0.title, '人生 RPG · 打卡练级器');
+eq('出厂副标题', b0.subtitle, '把日子过成练级 · 打卡记录跟着账号走');
+
+var b1 = store.updateBranding({ title: '小满的练级本', subtitle: '今天也要涨经验' });
+eq('改标题生效', [b1.ok, store.getBranding().title], [true, '小满的练级本']);
+eq('改副标题生效', store.getBranding().subtitle, '今天也要涨经验');
+eq('标题不能为空', store.updateBranding({ title: '   ' }).reason, 'empty-title');
+eq('副标题允许为空', store.updateBranding({ subtitle: '' }).ok, true);
+eq('空副标题读出来是空', store.getBranding().subtitle, '');
+eq('标题超长被截断', store.updateBranding({ title: new Array(40).join('长') }).branding.title.length, 24);
+
+store.resetBranding();
+eq('恢复默认标题', store.getBranding().title, '人生 RPG · 打卡练级器');
+eq('改文案会打配置时间戳（会同步到别的设备）', store.getState().configUpdatedAt > 0, true);
+
+/* ---------------------------------------------------------------- */
 
 console.log('\n────────────────────────────');
 console.log('通过 ' + pass + ' 项，失败 ' + fail + ' 项');

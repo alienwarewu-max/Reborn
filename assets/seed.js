@@ -4,6 +4,12 @@
 (function (root) {
   'use strict';
 
+  // 左上角文案的出厂值；用户改了之后存在 settings.branding 里
+  var BRANDING = {
+    title: '人生 RPG · 打卡练级器',
+    subtitle: '把日子过成练级 · 打卡记录跟着账号走'
+  };
+
   function createState(now) {
     var day = now ? now : new Date();
     var stamp = day.getFullYear() + '-' + pad(day.getMonth() + 1) + '-' + pad(day.getDate());
@@ -54,6 +60,7 @@
         streakBonus: true,
         coinPerCheckin: 0.1,
         ui: { foldOthersExpanded: false },
+        branding: { title: BRANDING.title, subtitle: BRANDING.subtitle },
         sprint: { enabled: false, title: '', startDay: null, endDay: null, habitIds: [] }
       },
       attributes: attributes,
@@ -67,6 +74,6 @@
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
   root.RPG = root.RPG || {};
-  root.RPG.seed = { createState: createState };
+  root.RPG.seed = { createState: createState, BRANDING: BRANDING };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.RPG.seed;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

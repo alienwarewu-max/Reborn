@@ -427,6 +427,123 @@
     inp.addEventListener('blur', function () { commit(true); });
   }
 
+  /* ---------- 打卡记录 ---------- */
+
+  var recFilter = { attrId: '', categoryId: '', habitId: '', from: '', to: '' };
+  var REC_LIMIT = 400;
+
+  function fillRecSelects() {
+    var st = store.getState();
+
+    // 属性
+    var keepAttr = recFilter.attrId;
+    $('rAttr').innerHTML = '<option value="">全部属性</option>' + st.attributes.map(function (a) {
+      return '<option value="' + a.id + '">' + esc(a.icon + ' ' + a.name) + '</option>';
+    }).join('');
+    if (keepAttr && st.attributes.some(function (a) { return a.id === keepAttr; })) $('rAttr').value = keepAttr;
+    else recFilter.attrId = '';
+
+    // 分类：跟着属性收窄
+    var cats = st.categories.filter(function (c) { return !recFilter.attrId || c.attrId === recFilter.attrId; });
+    $('rCat').innerHTML = '<option value="">' + (recFilter.attrId ? '该属性下全部' : '全部分类') + '</option>' +
+      cats.map(function (c) {
+        return '<option value="' + c.id + '">' + esc(c.name) + '</option>';
+      }).join('');
+    if (recFilter.categoryId && cats.some(function (c) { return c.id === recFilter.categoryId; })) $('rCat').value = recFilter.categoryId;
+    else recFilter.categoryId = '';
+
+    // 任务：跟着属性 / 分类收窄
+    var habits = st.habits.filter(function (h) {
+      if (recFilter.attrId && h.attrId !== recFilter.attrId) return false;
+      if (recFilter.categoryId && h.categoryId !== recFilter.categoryId) return false;
+      return true;
+    });
+    $('rHabit').innerHTML = '<option value="">全部任务</option>' + habits.map(function (h) {
+      return '<option value="' + h.id + '">' + esc((h.icon || '') + ' ' + h.title) + '</option>';
+    }).join('');
+    if (recFilter.habitId && habits.some(function (h) { return h.id === recFilter.habitId; })) $('rHabit').value = recFilter.habitId;
+    else recFilter.habitId = '';
+  }
+
+  var WEEK_FULL = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  function hhmm(ts) {
+    var d = new Date(ts);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return isNaN(d.getTime()) ? '' : p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function renderRecords() {
+    fillRecSelects();
+    var res = store.getCheckins(recFilter);
+    $('recCount').textContent = res.count ? res.count + ' 次' : '';
+    $('recSum').innerHTML = '<b>' + res.count + '</b> 次打卡 · 覆盖 <b>' + res.days + '</b> 天 · ' +
+      '累计 <b>' + res.xp + '</b> XP · <b>' + res.coins + '</b> 金币';
+
+    if (!res.count) {
+      $('recList').innerHTML = '<div class="rec-empty">没有符合条件的记录</div>';
+      return;
+    }
+
+    // 按天分组：日期一行，下面挂当天的每一条
+    var groups = [], lastDay = null;
+    res.rows.forEach(function (r) {
+      if (r.day !== lastDay) {
+        lastDay = r.day;
+        var d = r.day.split('-');
+        var wd = WEEK_FULL[new Date(+d[0], +d[1] - 1, +d[2]).getDay()];
+        groups.push({ day: r.day, week: wd, rows: [] });
+      }
+      groups[groups.length - 1].rows.push(r);
+    });
+
+    var shown = 0, html = '';
+    groups.forEach(function (g) {
+      if (shown >= REC_LIMIT) return;
+      var dayXp = g.rows.reduce(function (s, r) { return s + r.xp; }, 0);
+      html += '<div class="rec-day"><div class="rec-dh"><b>' + esc(g.day) + '</b>' +
+        '<span>' + g.week + ' · ' + g.rows.length + ' 次 · +' + dayXp + ' XP</span></div>';
+      g.rows.forEach(function (r) {
+        if (shown >= REC_LIMIT) return;
+        shown++;
+        html += '<div class="rec-row">' +
+          '<span class="rt">' + esc(hhmm(r.ts)) + '</span>' +
+          '<span class="ri">' + r.icon + '</span>' +
+          '<span class="rn">' + esc(r.habitTitle) + '</span>' +
+          '<span class="rc">' + esc(r.categoryName) + ' · ' + esc(r.attrName) + '</span>' +
+          '<span class="rx">+' + r.xp + '</span>' +
+          '</div>';
+      });
+      html += '</div>';
+    });
+    if (res.count > REC_LIMIT) {
+      html += '<div class="rec-more">只显示最近 ' + REC_LIMIT + ' 条，用上面的筛选能看更早的记录。</div>';
+    }
+    $('recList').innerHTML = html;
+  }
+
+  function recQuick(kind) {
+    var today = R.getDayKey(new Date());
+    if (kind === 'all') {
+      recFilter.from = ''; recFilter.to = '';
+    } else if (kind === 'month') {
+      recFilter.from = today.slice(0, 7) + '-01'; recFilter.to = today;
+    } else {
+      var n = Number(kind) || 7;
+      recFilter.from = R.shiftDay(today, -(n - 1)); recFilter.to = today;
+    }
+    $('rFrom').value = recFilter.from;
+    $('rTo').value = recFilter.to;
+    renderRecords();
+  }
+
+  /* ---------- 页面文案 ---------- */
+
+  function renderBrandForm() {
+    var b = store.getBranding();
+    if ($('bTitle') && document.activeElement !== $('bTitle')) $('bTitle').value = b.title;
+    if ($('bSub') && document.activeElement !== $('bSub')) $('bSub').value = b.subtitle;
+  }
+
   /* ---------- 数据面板 ---------- */
 
   function renderDataPane() {
@@ -457,6 +574,8 @@
     renderTaskList();
     renderAttrEditor();
     renderCatGroups();
+    renderRecords();
+    renderBrandForm();
     renderDataPane();
   }
 
@@ -560,6 +679,31 @@
       return;
     }
 
+    // 打卡记录：快捷时间段 / 清空
+    if (btn.hasAttribute('data-quick')) { recQuick(btn.getAttribute('data-quick')); return; }
+    if (btn.id === 'btnRecClear') {
+      recFilter = { attrId: '', categoryId: '', habitId: '', from: '', to: '' };
+      $('rFrom').value = '';
+      $('rTo').value = '';
+      renderRecords();
+      return;
+    }
+
+    // 页面文案
+    if (btn.id === 'btnBrandSave') {
+      var bres = store.updateBranding({ title: $('bTitle').value, subtitle: $('bSub').value });
+      if (!bres.ok) { msg('保存失败：标题不能为空', 'bad'); return; }
+      renderBrandForm();
+      msg('文案已保存，打卡页刷新即生效', 'ok');
+      return;
+    }
+    if (btn.id === 'btnBrandReset') {
+      store.resetBranding();
+      renderBrandForm();
+      msg('已恢复默认文案', 'ok');
+      return;
+    }
+
     // Tab
     if (btn.hasAttribute('data-tab')) {
       var tab = btn.getAttribute('data-tab');
@@ -613,6 +757,21 @@
   });
 
   /* ---------- 初始化 ---------- */
+
+  // 打卡记录的筛选：改了就重画（只重画记录区，不动表单）
+  ['rAttr', 'rCat', 'rHabit', 'rFrom', 'rTo'].forEach(function (id) {
+    var el = $(id);
+    if (!el) return;
+    el.addEventListener('change', function () {
+      recFilter.attrId = $('rAttr').value;
+      recFilter.categoryId = $('rCat').value;
+      recFilter.habitId = $('rHabit').value;
+      recFilter.from = $('rFrom').value || '';
+      recFilter.to = $('rTo').value || '';
+      // 选了属性 / 分类后，原先选中的任务可能已不在候选里，由 fillRecSelects 自己纠正
+      renderRecords();
+    });
+  });
 
   (function boot() {
     var md = '', ym = '', yd = '';

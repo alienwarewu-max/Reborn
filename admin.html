@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <title>人生 RPG · 后台管理</title>
-<link rel="stylesheet" href="assets/styles.css?v=20261208b">
-<link rel="stylesheet" href="assets/admin.css?v=20261208b">
+<link rel="stylesheet" href="assets/styles.css?v=20261208c">
+<link rel="stylesheet" href="assets/admin.css?v=20261208c">
 </head>
 <body>
 <div class="wrap">
@@ -25,8 +25,9 @@
 
   <nav class="tabs" id="tabs" role="tablist">
     <button class="tab on" data-tab="task">任务</button>
+    <button class="tab" data-tab="records">打卡记录</button>
     <button class="tab" data-tab="org">属性与分类</button>
-    <button class="tab" data-tab="data">数据备份</button>
+    <button class="tab" data-tab="data">设置与备份</button>
   </nav>
 
   <div class="msg" id="msg" hidden></div>
@@ -131,6 +132,48 @@
     </div>
   </section>
 
+  <!-- ========== 打卡记录 ========== -->
+  <section class="pane" data-pane="records">
+    <div class="card">
+      <h2>打卡记录 <span class="count" id="recCount"></span></h2>
+      <p class="note">按天倒序列出所有有效打卡（撤销过的不算）。可按属性 / 分类 / 任务 / 日期筛选。</p>
+
+      <div class="frow rec-filters">
+        <label class="field">
+          <span>一级属性</span>
+          <select id="rAttr"></select>
+        </label>
+        <label class="field">
+          <span>二级分类</span>
+          <select id="rCat"></select>
+        </label>
+        <label class="field">
+          <span>任务</span>
+          <select id="rHabit"></select>
+        </label>
+        <label class="field">
+          <span>起始日</span>
+          <input type="date" id="rFrom">
+        </label>
+        <label class="field">
+          <span>截止日</span>
+          <input type="date" id="rTo">
+        </label>
+      </div>
+
+      <div class="rec-quick">
+        <button type="button" data-quick="7">近 7 天</button>
+        <button type="button" data-quick="30">近 30 天</button>
+        <button type="button" data-quick="month">本月</button>
+        <button type="button" data-quick="all">全部</button>
+        <button type="button" id="btnRecClear">清空筛选</button>
+      </div>
+
+      <div class="rec-sum" id="recSum">—</div>
+      <div id="recList"></div>
+    </div>
+  </section>
+
   <!-- ========== 属性与分类 ========== -->
   <section class="pane" data-pane="org">
     <div class="card">
@@ -159,6 +202,27 @@
   <!-- ========== 数据 ========== -->
   <section class="pane" data-pane="data">
     <div class="card">
+      <h2>打卡页文案</h2>
+      <p class="note">左上角的标题与副标题。改完回到打卡页刷新即生效；在打卡页点击标题也能就地改。</p>
+      <div class="frow">
+        <label class="field grow full">
+          <span>标题</span>
+          <input id="bTitle" maxlength="24" placeholder="人生 RPG · 打卡练级器">
+        </label>
+      </div>
+      <div class="frow">
+        <label class="field grow full">
+          <span>副标题</span>
+          <input id="bSub" maxlength="40" placeholder="把日子过成练级 · 打卡记录跟着账号走">
+        </label>
+      </div>
+      <div class="actions">
+        <button class="primary" type="button" id="btnBrandSave">保存文案</button>
+        <button type="button" id="btnBrandReset">恢复默认</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>备份与恢复</h2>
       <p class="note">数据只存在当前浏览器。换设备、清缓存、换浏览器之前先导出。</p>
       <div class="actions">
@@ -170,16 +234,16 @@
     </div>
   </section>
 
-  <div class="foot">v0.2 · admin · 与打卡页共用 <code>reborn.life-rpg.v1</code></div>
+  <div class="foot">v0.3 · admin · 与打卡页共用 <code>reborn.life-rpg.v1</code></div>
 </div>
 
 <input type="file" id="fileInput" accept="application/json,.json" hidden>
 
-<script src="assets/rules.js?v=20261208b"></script>
-<script src="assets/seed.js?v=20261208b"></script>
-<script src="assets/store.js?v=20261208b"></script>
-<script src="assets/sync.js?v=20261208b"></script>
-<script src="assets/admin.js?v=20261208b"></script>
-<script src="assets/sync-ui.js?v=20261208b"></script>
+<script src="assets/rules.js?v=20261208c"></script>
+<script src="assets/seed.js?v=20261208c"></script>
+<script src="assets/store.js?v=20261208c"></script>
+<script src="assets/sync.js?v=20261208c"></script>
+<script src="assets/admin.js?v=20261208c"></script>
+<script src="assets/sync-ui.js?v=20261208c"></script>
 </body>
 </html>

@@ -34,6 +34,8 @@
     $('sToday').innerHTML = today.doneCount + '/' + today.total;
     $('pLv').innerHTML = '<b>Lv.' + d.level + '</b> · 总等级';
     renderPlayer();
+    renderBrand();
+    renderCalendar();
 
     if (sprint) {
       $('sprintCard').style.display = 'block';
@@ -172,6 +174,125 @@
     inp.addEventListener('blur', function () { commit(true); });
   }
 
+  /* ---------- 左上角文案：点击就地改 ---------- */
+
+  function renderBrand() {
+    var b = store.getBranding();
+    var t = $('brandTitle'), s = $('brandSub');
+    if (!t.querySelector('input')) t.textContent = b.title;
+    if (!s.querySelector('input')) s.textContent = b.subtitle;
+    if (document.title !== b.title) document.title = b.title;
+  }
+
+  function editBrand(which) {
+    var box = which === 'title' ? $('brandTitle') : $('brandSub');
+    if (box.querySelector('input')) return;
+    var b = store.getBranding();
+    var cur = which === 'title' ? b.title : b.subtitle;
+    box.innerHTML = '<input class="brandIn" maxlength="' + (which === 'title' ? 24 : 40) +
+      '" value="' + esc(cur) + '">';
+    var inp = box.querySelector('input');
+    inp.focus();
+    inp.select();
+
+    var done = false;
+    function commit(accept) {
+      if (done) return;
+      done = true;
+      if (!accept) { renderBrand(); return; }
+      var patch = {};
+      patch[which] = inp.value;
+      var res = store.updateBranding(patch);
+      renderBrand();
+      if (!res.ok) log('保存失败：标题不能为空', 'bad');
+      else log('已更新' + (which === 'title' ? '标题' : '副标题'), 'ok');
+    }
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); commit(false); }
+    });
+    inp.addEventListener('blur', function () { commit(true); });
+  }
+
+  /* ---------- 打卡日历 ---------- */
+
+  var cal = { year: null, month0: null, sel: null };
+
+  function calEnsure() {
+    if (cal.year !== null) return;
+    var d = new Date();
+    cal.year = d.getFullYear();
+    cal.month0 = d.getMonth();
+    cal.sel = R.getDayKey(d);
+  }
+
+  function levelOfDay(day) {
+    if (!day.done) return 0;
+    if (!day.total) return 4;
+    return Math.min(4, Math.max(1, Math.ceil(day.percent / 25)));
+  }
+
+  function renderCalendar() {
+    calEnsure();
+    var m = store.getCalendar(cal.year, cal.month0);
+    $('calLabel').textContent = m.year + ' 年 ' + m.month + ' 月';
+
+    var todayKey = R.getDayKey(new Date());
+    var html = '';
+    for (var i = 1; i < m.firstWeekday; i++) html += '<div class="cal-cell blank"></div>';
+    m.days.forEach(function (day) {
+      var lv = levelOfDay(day);
+      var cls = ['cal-cell'];
+      if (lv) cls.push('lv-' + lv);
+      if (day.dayKey === todayKey) cls.push('today');
+      if (day.dayKey > todayKey) cls.push('future');
+      if (day.dayKey === cal.sel) cls.push('sel');
+      html += '<div class="' + cls.join(' ') + '" data-day="' + day.dayKey + '" title="' +
+        day.dayKey + (day.total ? ' · ' + day.done + '/' + day.total : '') + '">' +
+        '<span class="d">' + day.day + '</span>' +
+        '<span class="m">' + (day.done ? day.done + '/' + day.total : '') + '</span>' +
+        '</div>';
+    });
+    $('calGrid').innerHTML = html;
+    $('calStat').textContent = '本月 ' + m.stats.done + '/' + m.stats.total + ' 次 · ' +
+      m.stats.activeDays + ' 天有打卡 · ' + m.stats.xp + ' XP';
+    renderCalDay();
+  }
+
+  var WEEK_FULL = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+  function renderCalDay() {
+    var box = $('calDay');
+    if (!cal.sel) { box.hidden = true; return; }
+    box.hidden = false;
+    var p = cal.sel.split('-');
+    var wd = WEEK_FULL[new Date(+p[0], +p[1] - 1, +p[2]).getDay()];
+    var res = store.getCheckins({ from: cal.sel, to: cal.sel });
+
+    var html = '<div class="dh"><b>' + esc(cal.sel) + ' · ' + wd + '</b>' +
+      '<span>' + (res.count ? res.count + ' 次 · +' + res.xp + ' XP' : '无记录') + '</span></div>';
+    if (!res.count) {
+      html += '<div class="dempty">这天没有打卡</div>';
+    } else {
+      html += res.rows.map(function (r) {
+        return '<div class="drow"><span>' + r.icon + '</span>' +
+          '<span class="t">' + esc(r.habitTitle) + '</span>' +
+          '<span class="x">+' + r.xp + ' XP</span></div>';
+      }).join('');
+    }
+    box.innerHTML = html;
+  }
+
+  function calShift(delta) {
+    calEnsure();
+    var m = cal.month0 + delta, y = cal.year;
+    while (m < 0) { m += 12; y--; }
+    while (m > 11) { m -= 12; y++; }
+    cal.year = y;
+    cal.month0 = m;
+    renderCalendar();
+  }
+
   /* ---------- 交互 ---------- */
 
   var REASON_TEXT = {
@@ -206,10 +327,31 @@
     }
 
     var id2 = e.target && e.target.id;
-    var hit = e.target && e.target.closest ? e.target.closest('#btnAvatar, #pName') : null;
+    var hit = e.target && e.target.closest
+      ? e.target.closest('#btnAvatar, #pName, #brandTitle, #brandSub') : null;
     if (hit) {
       if (hit.id === 'btnAvatar') { $('avatarInput').click(); return; }
+      if (hit.id === 'brandTitle') { editBrand('title'); return; }
+      if (hit.id === 'brandSub') { editBrand('subtitle'); return; }
       editName();
+      return;
+    }
+
+    // 日历：翻月 / 回今天 / 点某天看明细
+    if (id2 === 'calPrev') { calShift(-1); return; }
+    if (id2 === 'calNext') { calShift(1); return; }
+    if (id2 === 'calGoToday') {
+      var nd = new Date();
+      cal.year = nd.getFullYear();
+      cal.month0 = nd.getMonth();
+      cal.sel = R.getDayKey(nd);
+      renderCalendar();
+      return;
+    }
+    var cell = e.target && e.target.closest ? e.target.closest('.cal-cell[data-day]') : null;
+    if (cell) {
+      cal.sel = cell.getAttribute('data-day');
+      renderCalendar();
       return;
     }
     if (id2 === 'btnCheck') {

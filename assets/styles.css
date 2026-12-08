@@ -240,3 +240,92 @@ pre {
   background: #0b101c; border: 1px solid var(--line); border-radius: 8px;
   font-size: 11px; line-height: 1.7; white-space: pre-wrap;
 }
+
+/* ---------- 左上角文案：可点击就地编辑 ---------- */
+.brand .title, .brand .sub { cursor: text; }
+.brand .title:hover { color: #fff; }
+.brand .sub:hover { color: #b9c4da; }
+.brand .title:hover::after, .brand .sub:hover::after {
+  content: '✎'; font-size: 11px; color: #5c6780; margin-left: 6px;
+}
+.brand .brandIn {
+  font: inherit; color: var(--text); background: #0b101c;
+  border: 1px solid var(--gold); border-radius: 6px; padding: 1px 6px;
+  width: 100%; max-width: 340px;
+}
+.brand .sub .brandIn { border-color: #35415f; }
+
+/* ---------- 打卡日历 ---------- */
+.cal-card { padding-bottom: 14px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.cal-head h2 { margin: 0; }
+.cal-nav { display: flex; align-items: center; gap: 6px; }
+.cal-nav b { font-size: 13px; font-weight: 600; min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
+.cal-btn {
+  width: 26px; height: 26px; padding: 0; line-height: 1;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--bg-soft);
+  color: var(--text-soft); font-size: 15px; cursor: pointer;
+}
+.cal-btn:hover { background: var(--card-hover); color: var(--text); }
+.cal-today {
+  padding: 4px 10px; border-radius: 999px; font-size: 12px;
+  border: 1px solid var(--line); background: var(--bg-soft); color: var(--text-soft); cursor: pointer;
+}
+.cal-today:hover { background: var(--card-hover); color: var(--text); }
+
+.cal-week {
+  display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px;
+  margin: 12px 0 6px; font-size: 11px; color: #5c6780; text-align: center;
+}
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.cal-cell {
+  position: relative; min-height: 46px; padding: 5px 6px 6px;
+  border-radius: 9px; border: 1px solid var(--line); background: #0d1322;
+  display: flex; flex-direction: column; justify-content: space-between;
+  cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+.cal-cell.blank { background: none; border: none; cursor: default; }
+.cal-cell:hover:not(.blank) { border-color: #35415f; background: var(--card-hover); }
+.cal-cell .d { font-size: 11px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.cal-cell .m { font-size: 10px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.cal-cell.lv-1 { background: #16261f; border-color: #1f4034; }
+.cal-cell.lv-2 { background: #17301f; border-color: #24583a; }
+.cal-cell.lv-3 { background: #17402a; border-color: #2c7448; }
+.cal-cell.lv-4 { background: #16563a; border-color: #2f9c62; }
+.cal-cell.lv-1 .d, .cal-cell.lv-2 .d, .cal-cell.lv-3 .d, .cal-cell.lv-4 .d { color: #cfe9da; }
+.cal-cell.today { box-shadow: inset 0 0 0 1px var(--gold); }
+.cal-cell.today .d { color: var(--gold); font-weight: 700; }
+.cal-cell.sel { outline: 1px solid #6b7ea8; outline-offset: 1px; }
+.cal-cell.future { opacity: 0.45; }
+.cal-cell.future .m { display: none; }
+
+.cal-legend {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-top: 10px; font-size: 11px; color: #5c6780;
+}
+.cal-legend .lg { display: inline-flex; align-items: center; gap: 5px; }
+.lg-dot { width: 9px; height: 9px; border-radius: 3px; display: inline-block; border: 1px solid var(--line); }
+.lg-dot.lv-0 { background: #0d1322; }
+.lg-dot.lv-1 { background: #16261f; border-color: #1f4034; }
+.lg-dot.lv-2 { background: #17301f; border-color: #24583a; }
+.lg-dot.lv-3 { background: #17402a; border-color: #2c7448; }
+.lg-dot.lv-4 { background: #16563a; border-color: #2f9c62; }
+.cal-stat { margin-left: auto; color: #9fb0d0; }
+
+.cal-day {
+  margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+  background: #0b101c; border: 1px solid var(--line); font-size: 12px;
+}
+.cal-day .dh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.cal-day .dh b { font-size: 13px; }
+.cal-day .dh span { color: var(--text-soft); }
+.cal-day .drow { display: flex; align-items: center; gap: 8px; padding: 3px 0; color: var(--text-soft); }
+.cal-day .drow .t { flex: 1; min-width: 0; color: var(--text); }
+.cal-day .drow .x { color: var(--gold); font-size: 11px; }
+.cal-day .dempty { color: #5c6780; }
+
+@media (max-width: 680px) {
+  .cal-cell { min-height: 40px; padding: 4px 4px 5px; }
+  .cal-cell .m { font-size: 9px; }
+  .cal-stat { margin-left: 0; width: 100%; }
+}
